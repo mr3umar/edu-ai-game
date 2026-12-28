@@ -60,5 +60,5 @@ export function footpaths(route:CatmullRomCurve3,path:(z:number)=>number,lift:(x
     }else p.add(offset.subVectors(goal,p).setLength(speed));
     return true;
   }
-  return {step,rejoin};
+  return {step,rejoin,reset(){branch=undefined;segment=0;}};
 }

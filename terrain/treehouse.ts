@@ -1,3 +1,4 @@
+import {addStudy,doorway} from './treehouse-study';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,6 +16,11 @@ function stair(i:number,offset=0){
   return new T.Vector3(Math.min(.34+s,1.5)+(.8+offset)*sin(a),rise*i/steps,1.13+(.8+offset)*cos(a));
 }
 export const balconyHeight=deckY;
+export function studySpot(x:number,y:number,z:number){
+  const local=new T.Vector3(x,y,z).applyAxisAngle(new T.Vector3(0,1,0),doorway);
+  return world(local.add(new T.Vector3(-.23,rise,-.39)));
+}
+export const deskYaw=yaw+doorway-Math.atan2(.24,.195+.246);
 export function climb(){
   return [new T.Vector3(-.24,0,2.14),new T.Vector3(-.04,0,1.9),...Array.from({length:steps+1},(_,i)=>stair(i)),new T.Vector3(1.18,rise,.4),
     new T.Vector3(.82,rise,.7),new T.Vector3(.43,rise,.94),new T.Vector3(.02,rise,1)].map(world);
@@ -93,16 +99,21 @@ export function addHouse(scene:T.Scene){
   });
   // Round cedar cabin with alternating staves and arched amber panes.
   const wall=(a:number,y:number,r:number)=>v(-.23+r*sin(a),y,-.39+r*cos(a));
-  pole(oak,wall(0,0,0),.924,1.53,.924);
+  const opening=.61;
+  const interior=cedar('#bb7547');
+  interior.side=T.DoubleSide;
+  put(interior,new T.CylinderGeometry(.89,.89,1.46,60,1,true,doorway+opening,2*(PI-opening)),wall(0,.73,0));
   for(let i=0;i<38;i++){
     const a=i*2*PI/38;
+    if(Math.cos(a-doorway)>cos(opening-.02))continue;
     put(Math.sin(i*14.79)>.47?oak:honey,new RoundedBoxGeometry(.153,1.5,.05,2,.012),wall(a,.75,.92),a);
   }
   pole(dark,wall(0,1.42,0),1.03,.12,1.12);
   pole(oak,wall(0,1.54,0),1.16,.62,.23);
-  for(const a of [.55,-.57,1.72,-1.72,PI]){
-    const front=a===.55,door=front||a===PI;
-    const size=front?1.115:a===-.57?.84:1;
+  addStudy(put,wall(0,0,0),{oak,maple,honey,dark,birch,light});
+  for(const a of [-.84,1.72,-1.72,PI]){
+    const door=a===PI;
+    const size=a===-.84?.84:1;
     // Invert the pane transform so the threshold meets the deck at y = 0.
     const bottom=door?.29-.29/size:.29;
     const pane=(x:number,y:number,r:number)=>wall(a,.29+(y-.29)*size,r).add(new T.Vector3(x*cos(a),0,-x*sin(a)));
@@ -111,19 +122,7 @@ export function addHouse(scene:T.Scene){
       put(m,new T.CylinderGeometry(w*size,w*size,.049,24,1,false,PI/2,PI).rotateX(PI/2),pane(0,.99,r),a);
     }
     put(maple,new RoundedBoxGeometry(.74,.063,.18,2,.02),pane(0,bottom,1),a);
-    if(front){
-      // Recessed planks, a luminous arched fanlight and a brass latch.
-      for(const x of [-.165,-.055,.055,.165])
-        put(dark,new T.BoxGeometry(.009,.71,.009),pane(x,.32,1.025),a);
-      for(const [mat,r,depth] of [[dark,.198,1.034],[maple,.178,1.048],[light,.15,1.062]] as const){
-        put(mat,new T.BoxGeometry(2*r,.206,.022),pane(0,.862,depth),a);
-        put(mat,new T.CylinderGeometry(r,r,.022,24,1,false,PI/2,PI).rotateX(PI/2),pane(0,.965,depth),a);
-      }
-      put(oak,new T.BoxGeometry(.024,.38,.018),pane(0,.93,1.08),a);
-      put(oak,new T.BoxGeometry(.31,.024,.018),pane(0,.965,1.08),a);
-      put(dark,new RoundedBoxGeometry(.085,.152,.025,3,.012),pane(.19,.625,1.047),a);
-      bead(new T.MeshStandardMaterial({color:'#ffbf50',metalness:.42,roughness:.24}),pane(.19,.625,1.095),.052);
-    }else if(door){
+    if(door){
       bead(honey,pane(.18,.49,1.055),.045);
       put(light,new T.CylinderGeometry(.139,.139,.04,30).rotateX(PI/2),pane(0,.93,1.044),a);
     }else{

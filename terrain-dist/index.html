@@ -6,26 +6,37 @@
 <meta name="theme-color" content="#9cd8f4">
 <link rel="icon" href="data:,">
 <title>Petalwood Cove · Terrain Study</title>
-  <script type="module" crossorigin src="./assets/index-FuIKlR9q.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Dlw0huHi.css">
+  <script type="module" crossorigin src="./assets/index-DUUElw_P.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BQwICI5n.css">
 </head>
 <body>
 <main id="study">
   <div id="viewport" aria-label="Interactive landscape of Petalwood Cove"></div>
-  <div class="looks" role="group" aria-label="Lighting">
-    <button data-look="original" aria-pressed="false">Original</button>
-    <button data-look="cinematic" aria-pressed="false">Cinematic</button>
-    <button data-look="studio" aria-pressed="true">Studio</button>
-  </div>
-  <div class="view-controls" aria-label="Terrain viewpoints">
-    <button data-view="path" aria-pressed="true">Path</button>
-    <button data-view="library" aria-pressed="false">Library</button>
-    <button data-view="bend" aria-pressed="false">Bellflower</button>
-    <button data-view="garden" aria-pressed="false">Garden</button>
-    <button data-view="treehouse" aria-pressed="false">Treehouse</button>
-    <button data-view="shore" aria-pressed="false">Waterline</button>
-    <button data-view="map" aria-pressed="false">Cove map</button>
-    <button id="water" aria-pressed="false">Pause water</button>
+  <button id="options-button" popovertarget="options" aria-label="View options" title="View options">
+    <svg width="26" height="8" viewBox="0 0 26 8" fill="currentColor" aria-hidden="true">
+      <circle cx="4" cy="4" r="2.6"/><circle cx="13" cy="4" r="2.6"/><circle cx="22" cy="4" r="2.6"/>
+    </svg>
+  </button>
+  <div id="options" popover="auto">
+    <div class="looks" role="group" aria-label="Lighting">
+      <h2>Lighting</h2>
+      <button data-look="original" aria-pressed="false">Original</button>
+      <button data-look="cinematic" aria-pressed="false">Cinematic</button>
+      <button data-look="studio" aria-pressed="true">Studio</button>
+    </div>
+    <div class="view-controls" role="group" aria-label="Terrain viewpoints">
+      <h2>Shortcuts</h2>
+      <button data-view="path" aria-pressed="true">Path</button>
+      <button data-view="library" aria-pressed="false">Library</button>
+      <button data-view="bend" aria-pressed="false">Bellflower</button>
+      <button data-view="garden" aria-pressed="false">Garden</button>
+      <button data-view="treehouse" aria-pressed="false">Treehouse</button>
+      <button data-view="study" aria-pressed="false">Study desk</button>
+      <button data-view="shore" aria-pressed="false">Waterline</button>
+      <button data-view="map" aria-pressed="false">Cove map</button>
+      <button id="water" aria-pressed="false">Pause motion</button>
+      <button id="sound" aria-pressed="true">Sound on</button>
+    </div>
   </div>
   <button id="stand" hidden>Stand up</button>
   <div id="stick" role="group" aria-label="Drag to walk or use WASD or arrow keys" title="Drag to walk · WASD or arrows"><span></span></div>

@@ -1,3 +1,7 @@
+import {studySpot} from './treehouse';
+import {poolWaves} from './pool-optics';
+import {addGoldfish} from './goldfish';
+import {islandAudio} from "./audio";
 import {createCompanion} from './companion';
 import {cloudUniforms,cloudSky,loadClouds} from './sky/clouds';
 import {walkingInput} from './walking';
@@ -15,7 +19,7 @@ import {bakeCove,illuminate,readBake} from './bounce';
 import {coveLight,relief,sunlight as sun} from './daylight';
 import { createExplorer } from './explorer';
 import {aboveLanding,stairTrail,trailDistance,trailShader} from './trail';
-import {bridgeEnds,addBridge, landing, atLanding} from './bridge';
+import {nearBridge,bridgeEnds,addBridge, landing, atLanding} from './bridge';
 import { addGarden } from './garden';
 import { addVerge,mossNap } from './verge';
 import { createLandscapePass } from './lighting';
@@ -164,18 +168,15 @@ uniform bool cinematic;
 ${printGrade}
 ${filmGrade}
 uniform vec4 bridgeEnds;
-uniform vec3 rings[3];
+uniform vec3 rings[5];
+uniform vec4 fishPose[3];
+uniform sampler2D fishImage;
+uniform bool fishAirborne;
 uniform sampler2D substrate, reflected, floorDepth;
 uniform mat4 unproject;
 uniform vec2 screenSize;
 ${noiseGLSL}
-float wave(vec2 p){
-  p+=vec2(sin(p.y*1.12+p.x*.34),sin(p.x*.89-p.y*.44))*.23;
-  return sin(dot(p,vec2(2.6,1.4))+time*1.50)*.030
-       + sin(dot(p,vec2(-1.7,3.6))+time*2.0)*.020
-       + sin(dot(p,vec2(6.9,.72))+time*2.4)*.009
-       + sin(dot(p,vec2(1.4,-9.1))+time*2.7)*.005;
-}
+${poolWaves}
 float lightNet(vec2 p){
   vec2 q=p+vec2(sin(p.y*2.7+time*.65),cos(p.x*2.5-time*.72))*.33;
   float s=sin(q.x*7.+sin(q.y*2.2))+sin(q.y*7.1+sin(q.x*2.5));
@@ -187,19 +188,10 @@ void main(){
   if(d>.78)discard;
   float depth=1.-smoothstep(-2.16,.38,d);
   float ocean=1.-smoothstep(-6.7,-.5,islandEdge(p));
-  vec3 n=normalize(vec3(wave(p-vec2(.04,0))-wave(p+vec2(.04,0)),.08,wave(p-vec2(0,.04))-wave(p+vec2(0,.04))));
+  vec3 n=waveNormal(p);
   vec3 eye=normalize(cameraPosition-positionWorld);
   n.xz+=vec2(noise(p*vec2(12.,19.)+time*.5)-.5,noise(p*vec2(10.,24.)-time*.45)-.5)*.086;
-  for(int i=0;i<3;i++){
-    vec3 ring=rings[i];
-    if(ring.z>0. && ring.z<4.8){
-      vec2 delta=p-ring.xy;
-      float r=length(delta);
-      float front=r-.24*ring.z;
-      float fade=smoothstep(0.,.28,ring.z)*(1.-smoothstep(.4,4.8,ring.z));
-      n.xz+=.079*delta/max(.001,r)*cos(46.*front)*exp(-56.*front*front)*fade;
-    }
-  }
+  for(int i=0;i<5;i++)n.xz+=rippleSlope(p,rings[i]);
   n=normalize(n);
 
   vec2 uv=clamp(gl_FragCoord.xy/screenSize+n.xz*(.003+depth*.014),vec2(.002),vec2(.998));
@@ -218,6 +210,23 @@ void main(){
   vec3 absorption=exp(-vec3(4.4,1.82,1.49)*(column+.08));
   vec3 shallows=refracted*absorption+vec3(.002,.39,.36)*(1.-absorption);
   shallows+=vec3(1.,1.06,.64)*caustics*exp(-1.78*column);
+  // Trace the light from the refracted riverbed up to each fish. Broaden
+  // the penumbra as the body moves farther from the bottom.
+  if(length(p-vec2(0.,-.7))<3.5){
+    vec3 wetSun=refract(-sun,vec3(0.,1.,0.),.75);
+    for(int i=0;i<3;i++){
+      vec4 pose=fishPose[i];
+      float gap=max(0.,pose.y-floorPos.y);
+      float airGap=max(0.,pose.y-positionWorld.y);
+      vec2 offset=wetSun.xz/max(.1,-wetSun.y)*min(column,gap)-sun.xz/sun.y*airGap;
+      vec2 d=floorPos.xz-offset-pose.xz;
+      vec2 axis=vec2(cos(pose.w),-sin(pose.w));
+      vec2 ellipse=vec2(dot(d,axis),dot(d,vec2(-axis.y,axis.x)));
+      ellipse/=vec2(.21,.077)*(1.26-.19*float(i))+.11*gap;
+      float shade=exp(-1.35*dot(ellipse,ellipse))*exp(-1.22*gap);
+      shallows*=1.-.68*shade*smoothstep(.0,.06,gap);
+    }
+  }
   vec3 blue=mix(vec3(.002,.322,.314),vec3(.008,.325,.68),ocean);
   vec3 color=mix(shallows,blue,mix(smoothstep(.40,1.,depth)*.31,1.,ocean));
   vec3 mirror=reflect(-eye,n);
@@ -226,6 +235,14 @@ void main(){
   vec2 screen=gl_FragCoord.xy/screenSize;
   vec2 reflectedUv=vec2(screen.x,1.-screen.y)+n.xz*vec2(.096,.24);
   vec3 shore=texture2D(reflected,clamp(reflectedUv,.002,.998)).rgb;
+  float fishCoverage=0.;
+  if(fishAirborne){
+    // Smaller distortion preserves the silhouette of a nearby reflection.
+    vec2 fishUv=vec2(screen.x,1.-screen.y)+n.xz*vec2(.035,.082);
+    vec4 image=texture2D(fishImage,clamp(fishUv,.002,.998));
+    shore=shore*(1.-image.a)+image.rgb;
+    fishCoverage=image.a;
+  }
   reflection=mix(shore,reflection,ocean);
   vec2 ripple=p+vec2(sin(4.7*p.y+time)+sin(p.x*3.-time),sin(p.x*5.3+p.y*2.+time))*.076;
   float stripes=noise(ripple*vec2(8.,15.)+vec2(time*.27,time*.92)+1.5*n.xz);
@@ -239,6 +256,7 @@ void main(){
   float deckShade=(1.-smoothstep(.48,1.68,side))*step(0.,dot(delta,span))*step(dot(delta,span),length(bridgeEnds.zw-bridgeEnds.xy));
   color*=mix(vec3(1.),vec3(.34,.51,.55),deckShade);
   reflection*=mix(vec3(1.),vec3(.56,.79,.87),deckShade);
+  fresnel=mix(fresnel,max(fresnel,.47),fishCoverage);
   color=mix(color,reflection,clamp(fresnel,0.,1.));
   color=mix(color,vec3(.009,.40,.68),.44*ocean);
   float gloss=smoothstep(.68,.88,stripes+.32*n.z);
@@ -295,6 +313,7 @@ const views = {
   path: { eye: [-4.18,2.09,4.64], aim: [-1.35,1.02,-3.20] },
   library: { eye: [-3.28,2.84,2.03], aim: [-6.32,2.25,-1.94] },
   treehouse: { eye: [.10,3.83,.39], aim: [3.10,2.29,-6.35] },
+  study: { eye: [2.72,3.76,-5.03], aim: [3.02,3.36,-6.94] },
   shore: { eye: [-1.95,1.31,2.69], aim: [1.19,-.64,-3.94] },
   map: { eye: [7.75,20.0,11.3], aim: [0,0,0] },
 } satisfies Record<string,{eye:[number,number,number];aim:[number,number,number]}>;
@@ -573,6 +592,9 @@ async function start(){
   const {scene:composite,target:refractedView,focus,sunDepth,closeLens}=createLandscapePass(camera,clock,cinematic,light.shadow.matrix);
   waterMaterial.uniforms.substrate.value=refractedView.texture;
   waterMaterial.uniforms.floorDepth.value=refractedView.depthTexture;
+  // Keep the cached terrain depth for the translucent fish below the surface.
+  water.renderOrder=-1;
+  waterMaterial.depthWrite=false;
   composite.add(water);
   addShoreStones(scene);
   const turf=addGrass(scene);
@@ -588,6 +610,7 @@ async function start(){
   }
   const volume=await readBake() ?? bakeCove(scene,sun,turf,ground);
   const explorer=createExplorer(scene,path,lift);
+  const audio=islandAudio();
   const atlas=await loadAtlas().catch(error=>{
     console.warn('Studio lighting unavailable',error);
     return null;
@@ -620,7 +643,11 @@ async function start(){
   const movingSun=light.clone(),movingFill=fill.clone();
   movingSun.shadow=light.shadow;
   composite.add(movingSun,movingFill);
-  waterMaterial.uniforms.rings={value:breeze.rings};
+  const fish=addGoldfish(composite,audio.splash);
+  waterMaterial.uniforms.rings={value:[...breeze.rings,...fish.rings]};
+  waterMaterial.uniforms.fishPose={value:fish.shadows};
+  waterMaterial.uniforms.fishImage={value:fish.mirror.target.texture};
+  waterMaterial.uniforms.fishAirborne=fish.mirror.active;
   const mirrorCamera=new T.PerspectiveCamera();
   const mirrorTarget=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});
   const cut=new T.Plane(new T.Vector3(0,1,0),.12);
@@ -637,6 +664,10 @@ async function start(){
   let transition=false;
   const startEye=new T.Vector3(),startAim=new T.Vector3();
   let elapsed=0,duration=1;
+  const options=document.querySelector<HTMLElement>('#options')!;
+  options.addEventListener('click',event=>{
+    if(event.target instanceof Element && event.target.closest('button'))options.hidePopover();
+  });
   const looks=document.querySelectorAll<HTMLButtonElement>('[data-look]');
   function setLook(mode:string){
     studio.value=mode==='studio' && !!atlas;
@@ -668,15 +699,17 @@ async function start(){
   }
   const visit=explorer.visit;
   const stand=document.querySelector<HTMLButtonElement>('#stand')!;
+  const studyCompanion=studySpot(.59,.86,1.26);
+  let studyArmed=true;
   const readingPosition=readingSpot(-.76,1.11,.03);
   let afterVisit:View='path';
-  function leaveLibrary(next:View='path'){
+  function leaveSeat(next:View=visit.room==='study'?'treehouse':'path'){
     movement.reset();
     afterVisit=next;
     visit.leave();
     stand.hidden=true;
   }
-  stand.onclick=()=>leaveLibrary();
+  stand.onclick=()=>leaveSeat();
   const movement=walkingInput(document.querySelector<HTMLElement>('#stick')!);
   let following=false,steering=false;
   function stopManual(){
@@ -686,8 +719,8 @@ async function start(){
   }
   let leafView=false;
   function setView(view: View, animate: boolean,atDoor=false){
-    if(visit.phase!=='outside'&&view!=='library'){
-      if(visit.phase==='seated')leaveLibrary(view);
+    if(visit.phase!=='outside'&&view!==visit.room){
+      if(visit.phase==='seated')leaveSeat(view);
       return;
     }
     stopManual();
@@ -710,14 +743,26 @@ async function start(){
     }
     if(view==='library'){
       if(visit.phase==='outside'){
-        visit.start(atDoor,!animate||motion.matches);
+        visit.start('library',atDoor,!animate||motion.matches);
         controls.enabled=false;
         stand.hidden=!visit.isSeated();
       }
       aim.copy(readingSpot(.21,.68,-.19));
       eye.copy(readingSpot(-.32,1.23,1.92));
     }
-    if(view==='library'||view==='treehouse'){
+    if(view==='study'){
+      if(visit.phase==='outside'){
+        if(!atDoor)explorer.goToBalcony();
+        studyArmed=false;
+        visit.start('study',true,!animate||motion.matches);
+        controls.enabled=false;
+        stand.hidden=!visit.isSeated();
+        renderer.shadowMap.needsUpdate=true;
+      }
+      eye.copy(studySpot(.38,1.17,1.16));
+      aim.copy(studySpot(-.115,.72,.015));
+    }
+    if(view==='library'||view==='treehouse'||view==='study'){
       const distance=Math.max(1, .88*host.clientHeight/host.clientWidth);
       eye.sub(aim).multiplyScalar(distance).add(aim);
     }
@@ -728,7 +773,7 @@ async function start(){
     elapsed=0;
     duration=T.MathUtils.clamp(.68+.074*startEye.distanceTo(eye),.74,1.9);
     if(!transition){
-      controls.minDistance=(view==='library'||view==='companion'||view==='garden'||view==='bend')?.83:2.62;
+      controls.minDistance=(view==='study'||view==='library'||view==='companion'||view==='garden'||view==='bend')?.83:2.62;
       camera.position.copy(eye);controls.target.copy(aim);controls.update();
     }
     dirty=true;
@@ -738,7 +783,7 @@ async function start(){
   }
   controls.addEventListener('start',()=>{leafView=false;transition=false;});
   controls.addEventListener('change',()=>{dirty=true;});
-  setView(params.has('companion')?'companion':params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
+  setView(params.has('study')?'study':params.has('companion')?'companion':params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
   const toggle=document.querySelector<HTMLButtonElement>('#water')!;
   let paused=motion.matches;
   function renderToggle(){
@@ -762,6 +807,7 @@ async function start(){
     camera.fov=camera.aspect<.82?64:60;
     if(document.querySelector('[data-view="path"][aria-pressed="true"]'))setView('path',false);
     if(document.querySelector('[data-view=treehouse][aria-pressed=true]'))setView('treehouse',false);
+    if(document.querySelector('[data-view=study][aria-pressed=true]'))setView('study',false);
     if(document.querySelector('[data-view=library][aria-pressed=true]'))setView('library',false);
     if(document.querySelector('[data-view=bend][aria-pressed=true]'))setView('bend',false);
     if(leafView)setView('leaf',false);
@@ -777,6 +823,7 @@ async function start(){
     host.dataset.quality=['full','balanced','light'][budget.level];
     const pixels=renderer.getDrawingBufferSize(waterMaterial.uniforms.screenSize.value);
     mirrorTarget.setSize(Math.ceil(pixels.x*.55),Math.ceil(pixels.y*.55));
+    fish.mirror.target.setSize(mirrorTarget.width,mirrorTarget.height);
     refractedView.setSize(pixels.x,pixels.y);
     dirty=true;
   }
@@ -793,7 +840,7 @@ async function start(){
     const input=movement.input;
     if(visit.phase!=='outside'){
       if(visit.phase==='seated'){
-        if(input.lengthSq()>0)leaveLibrary();
+        if(input.lengthSq()>0)leaveSeat();
       }else{
         const approaching=visit.phase==='approach';
         const previousPoint=explorer.root.position.clone();
@@ -828,6 +875,13 @@ async function start(){
       const before=explorer.root.position.clone();
       explorer.steer(step,dt);
       const here=explorer.root.position;
+      // Re-arm only after leaving the balcony, so standing up does not
+      // immediately start another visit on the same patch of floor.
+      if(!explorer.nearStudy())studyArmed=true;
+      else if(studyArmed){
+        setView('study',true,true);
+        return;
+      }
       if(here.x< -4.46 && here.z> -1.67 && here.z<-.27 && step.x<-.001){
         setView('library',true,true);
         return;
@@ -876,6 +930,9 @@ async function start(){
       controls.target.copy(aim);
       camera.lookAt(aim);
     }else controls.update();
+    const feet=explorer.root.position;
+    audio.update(feet,nearBridge(feet.x,feet.z),inLibrary(feet.x,feet.z),
+      visit.phase==="sit"||visit.phase==="seated"||visit.phase==="stand");
     if (paused && !dirty) return;
     const focalDistance=camera.position.distanceTo(controls.target);
     focus.value=dirty && !motion.matches && transition
@@ -907,11 +964,13 @@ async function start(){
       clock.value+=dt;
       stir(clock.value);
       breeze.update(clock.value);
+      fish.update(clock.value);
       if(!steering&&(visit.phase==='outside'||visit.phase==='seated'))explorer.idle(clock.value);
       waterMaterial.uniforms.time.value=clock.value*.47;
     }
     companion.update(explorer.root.position,controls.getAzimuthalAngle(),clock.value,dt,paused,camera.aspect<.82,camera.position,
-      visit.phase!=='outside'&&visit.phase!=='approach'?readingPosition:undefined);
+      visit.phase!=='outside'&&visit.phase!=='approach'?(visit.room==='study'?studyCompanion:readingPosition):undefined);
+    fish.mirror.render(renderer,mirrorCamera,cut);
     renderer.render(composite,camera);
     dirty=false;
   });

@@ -1,4 +1,4 @@
-import {libraryVisit} from './visit';
+import {readingVisit} from './visit';
 import {footpaths} from './footpaths';
 import {climb} from "./treehouse";
 import {relief} from './daylight';
@@ -194,7 +194,7 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   }
   // Rejoin the normal route before taking the short branch into the library.
   const turnoff=route.getLengths(1000)[Math.round(5*1000/(route.points.length-1))];
-  const visit=libraryVisit({
+  const visit=readingVisit({
     position:root.position,
     reach(dt){
       const remaining=turnoff-progress;
@@ -214,17 +214,18 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
       body.rotation.set(0,0,0);
       animate(strideDistance*10,true,1);
     },
-    settle(point,yaw,bend){
+    settle(point,yaw,bend,room){
+      const study=room==='study';
       const angle=yaw-root.rotation.y;
       root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*.23;
       root.position.copy(point);
       animate(0,false,1);
-      head.rotation.x=-.21*bend;
-      body.rotation.x=-.055*bend;
+      head.rotation.set((study?-.47:-.21)*bend,0,0);
+      body.rotation.x=(study?-.115:-.055)*bend;
       for(const {arm,leg,shin} of limbs){
         leg.rotation.x=1.49*bend;
         shin.rotation.x=-1.57*bend;
-        arm.rotation.x=.66*bend;
+        arm.rotation.x=(study?1.31:.66)*bend;
       }
     }
   });
@@ -233,7 +234,9 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     const glance=Math.sin(t*.65)*(.5+.5*Math.sin(t*.93));
     body.scale.y=1+.008*breath;
     head.rotation.set(-.042+.038*Math.cos(.83*t),.26*glance,.037*Math.sin(1.22*t));
-    if(visit.phase==='seated'){
+    if(visit.phase==='seated'&&visit.room==='study'){
+      head.rotation.set(-.47+.017*breath,.072*Math.sin(1.38*t),.014*glance);
+    }else if(visit.phase==='seated'){
       head.rotation.x-=.23;
       head.rotation.y=.28+.043*glance;
     }
@@ -241,6 +244,12 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     const blink=1-.95*Math.exp(-Math.pow(((t%5.37)-3.21)/.066,2));
     eyes.forEach((eye,i)=>eye.scale.y=(i%2?.005:.019)*blink);
   }
-  return {root,visit,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
+  function goToBalcony(){
+    trails.reset();
+    progress=distance;
+    manual=false;
+    pose(1,false);
+  }
+  return {root,visit,goToBalcony,nearStudy:()=>distance-progress<.26,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
     atEnd:()=>!manual&&progress===distance,atStart:()=>!manual&&progress===0};
 }
