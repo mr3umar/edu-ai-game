@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e8f6f8">
+  <title>Discovery Island</title>
+</head>
+<body>
+  <main id="island">
+    <div id="world" aria-label="Interactive 3D island"></div>
+    <div id="markers" aria-label="Island locations"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><div><p>Game mode</p><h1>Discovery Island</h1></div></div>
+      <button id="menu" aria-haspopup="dialog">☰ <span>App menu</span></button>
+    </header>
+    <aside class="mission">
+      <p>Today's plan</p>
+      <h2>Build a bridge</h2>
+      <progress id="progress" max="3" value="0" aria-label="Plan progress"></progress>
+      <button data-open="plan"><span>View plan</span> <span aria-hidden="true">→</span></button>
+    </aside>
+    <div class="controls" aria-label="Camera controls">
+      <button id="view-mode" aria-label="Show island map" aria-pressed="false">Map</button>
+      <button data-camera="left" aria-label="Rotate left">↶</button>
+      <button data-camera="right" aria-label="Rotate right">↷</button>
+      <button data-camera="out" aria-label="Zoom out">−</button>
+      <button data-camera="in" aria-label="Zoom in">+</button>
+      <button data-camera="home" aria-label="Reset camera">⌂</button>
+    </div>
+    <p id="hint">Drag to look around · Tap the ground or use WASD to walk</p>
+    <p id="toast" role="status"></p>
+  </main>
+  <section id="app-view" hidden>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">✦</span><div><p>App view</p><h1>Discovery Island</h1></div></div>
+    <nav id="app-links" aria-label="App sections"></nav>
+    <button id="return">Return to game mode</button>
+  </section>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-top"><h2 id="panel-title"></h2><button id="close" aria-label="Close panel">×</button></div>
+    <div id="panel-content"></div>
+  </dialog>
+  <script type="module" src="/main.ts"></script>
+</body>
+</html>

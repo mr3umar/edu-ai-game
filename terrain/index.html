@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#9cd8f4">
+<link rel="icon" href="data:,">
+<title>Petalwood Cove · Terrain Study</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="study">
+  <div id="viewport" aria-label="Interactive landscape of Petalwood Cove"></div>
+  <header>
+    <div class="identity"><span aria-hidden="true">✦</span><div><p>Discovery Island</p><h1>Petalwood Cove</h1></div></div>
+    <a href="/reading/discovery-island/">Back to Discovery Island</a>
+  </header>
+  <div class="looks" role="group" aria-label="Lighting">
+    <button data-look="original" aria-pressed="false">Original</button>
+    <button data-look="cinematic" aria-pressed="false">Cinematic</button>
+    <button data-look="studio" aria-pressed="true">Studio</button>
+  </div>
+  <div class="view-controls" aria-label="Terrain viewpoints">
+    <button data-view="path" aria-pressed="true">Path</button>
+    <button data-view="library" aria-pressed="false">Library</button>
+    <button data-view="garden" aria-pressed="false">Garden</button>
+    <button data-view="treehouse" aria-pressed="false">Treehouse</button>
+    <button data-view="shore" aria-pressed="false">Waterline</button>
+    <button data-view="map" aria-pressed="false">Cove map</button>
+    <button id="water" aria-pressed="false">Pause water</button>
+  </div>
+  <button id="quiet" aria-pressed="false" title="Tap the scene or press Escape to bring controls back">Quiet view</button>
+  <button id="walk">Walk to treehouse</button>
+  <p id="fallback" role="status" hidden>WebGL is unavailable in this browser.</p>
+</main>
+<script type="module" src="./study.ts"></script>
+</body>
+</html>
