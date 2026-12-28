@@ -42,7 +42,7 @@ export function walkingInput(stick:HTMLElement){
     if(pointer===e.pointerId)release();
   };
   window.addEventListener('keydown',e=>{
-    if(e.altKey||e.ctrlKey||e.metaKey||!codes.includes(e.code)||stick.closest('.quiet'))return;
+    if(e.altKey||e.ctrlKey||e.metaKey||!codes.includes(e.code))return;
     e.preventDefault();
     if(!e.repeat){keys.add(e.code);update();}
   });

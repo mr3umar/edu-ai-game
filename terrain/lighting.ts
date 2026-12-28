@@ -1,3 +1,4 @@
+import {cloudUniforms,cloudSky} from './sky/clouds';
 import {studio,printGrade} from './studio/look';
 import {filmGrade} from './cinematic';
 import * as T from 'three';
@@ -12,7 +13,7 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
   const sunDepth={value:null as T.DepthTexture|null};
   const material=new T.ShaderMaterial({
     uniforms:{
-      sunDepth,sunMatrix:{value:sunMatrix},focus,closeLens,studio,cinematic,clock,eyeMatrix:{value:camera.matrixWorld},inverseLens:{value:camera.projectionMatrixInverse},base:{value:target.texture}, depthMap:{value:depthTexture},
+      ...cloudUniforms,sunDepth,sunMatrix:{value:sunMatrix},focus,closeLens,studio,cinematic,clock,eyeMatrix:{value:camera.matrixWorld},inverseLens:{value:camera.projectionMatrixInverse},base:{value:target.texture}, depthMap:{value:depthTexture},
       near:{value:camera.near}, far:{value:camera.far},
     },
     vertexShader:`
@@ -22,6 +23,7 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
       varying vec2 screen;
       uniform sampler2D base,depthMap;
       uniform bool cinematic,studio,closeLens;
+      ${cloudSky}
       ${printGrade}
       ${filmGrade}
       uniform float near,far,clock,focus;
@@ -192,6 +194,10 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
           vec3 peak=max(c-.55,vec3(0.));
           c=min(c,vec3(.55))+.45*(1.-exp(-peak/.45));
           }
+        }
+        if(studio && z>=1.){
+          vec4 skyRay=inverseLens*vec4(screen*2.-1.,1.,1.);
+          c=islandSky(normalize(mat3(eyeMatrix)*skyRay.xyz));
         }
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>

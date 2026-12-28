@@ -1,3 +1,5 @@
+import {createCompanion} from './companion';
+import {cloudUniforms,cloudSky,loadClouds} from './sky/clouds';
 import {walkingInput} from './walking';
 import {plantBend} from './benchmark';
 import {FrameBudget} from './quality';
@@ -6,8 +8,7 @@ import {shoreFinish} from './studio/surfaces';
 import {studio,studioLighting,gradeExplorer,loadAtlas,printGrade} from './studio/look';
 import {grassPile,rootAt,rootShade} from './grass-pile';
 import {lightLook,filmGrade} from './cinematic';
-import {balconyHeight} from "./treehouse";
-import {addLibrary,inLibrary} from './library';
+import {addLibrary,inLibrary,readingSpot} from './library';
 import {addBreeze} from './calm';
 import {horizon} from './horizon';
 import {bakeCove,illuminate,readBake} from './bounce';
@@ -260,17 +261,18 @@ void main(){
   #include <colorspace_fragment>
 }`});
 const sky = new T.ShaderMaterial({
-  side:T.BackSide, depthWrite:false, uniforms:{studio,sun:{value:sun}},
+  side:T.BackSide, depthWrite:false, uniforms:{...cloudUniforms,studio,sun:{value:sun}},
   vertexShader:`varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`
 varying vec3 ray;
+${cloudSky}
 uniform bool studio;
 uniform vec3 sun;
 ${noiseGLSL}
 void main(){
   vec3 r=normalize(ray);
   vec3 color=mix(vec3(.55,.79,.85),vec3(.056,.40,.91),smoothstep(-.015,.31,r.y));
-  if(studio)color=mix(vec3(.62,.82,.97),vec3(.095,.455,.98),smoothstep(-.035,.35,r.y));
+  if(studio){ color=islandSky(r); }else{
   vec2 p=r.xz / max(.035,r.y+.08);
   float cloud=noise(p*.53+vec2(7.,4.))* .61 + noise(p*1.14+32.)*.28+noise(p*2.1)*.11;
   vec2 billow=vec2(atan(r.x,-r.z),r.y)*vec2(6.,9.);
@@ -279,12 +281,14 @@ void main(){
   float fade=smoothstep(.0,.075,r.y);
   color=mix(color,vec3(.94,.95,.88),smoothstep(.502,.65,cloud)*fade*.9);
   color+=vec3(.62,.44,.22)*pow(max(0.,dot(r,sun)),55.)*.72;
+  }
   gl_FragColor=vec4(color,1.);
   #include <colorspace_fragment>
 }`
 });
 
 const views = {
+  companion: {eye:[0,0,0],aim:[0,0,0]},
   leaf: { eye: [2.28,7.62,-3.24], aim: [2.71,5.65,-5.11] },
   bend: { eye: [-2.84,1.213,1.005], aim: [-2.265,.636,-.028] },
   garden: { eye: [-5.83,.972,1.65], aim: [-5.19,.669,1.16] },
@@ -529,6 +533,7 @@ function addMossBank(scene:T.Scene){
 
 async function start(){
   const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+  await loadClouds();
   renderer.shadowMap.enabled=true;
   renderer.shadowMap.type=T.PCFShadowMap;
   renderer.shadowMap.autoUpdate=false;
@@ -610,6 +615,7 @@ async function start(){
   shadow.traverse(o=>copies.push(o));
   scene.add(shadow);
   composite.add(explorer.root);
+  const companion=createCompanion(composite);
   composite.environment=scene.environment;
   const movingSun=light.clone(),movingFill=fill.clone();
   movingSun.shadow=light.shadow;
@@ -655,36 +661,22 @@ async function start(){
   for(const button of looks)button.onclick=()=>setLook(button.dataset.look!);
   const params=new URLSearchParams(location.search);
   setLook(params.has('original')?'original':params.has('cinematic')?'cinematic':'studio');
-  const walk=document.querySelector<HTMLButtonElement>('#walk')!;
-  let walking=0,walkTime=0;
-  let direction=1;
-  function pauseWalk(){
-    if(!walking)return;
-    walking=0;
-    explorer.stop();
-    walk.textContent='Continue';
-    dirty=true;
-    renderer.shadowMap.needsUpdate=true;
-  }
   function selectLens(close:boolean){
     if(closeLens.value===close)return;
     closeLens.value=close;
     if(host.clientWidth && host.clientHeight)resizeBuffers(host.clientWidth,host.clientHeight);
   }
-  function startWalk(sign:number){
-    stopManual();
-    if((sign===1&&explorer.atEnd())||(sign===-1&&explorer.atStart()))return;
-    controls.minDistance=2.62;
-    leafView=false;
-    selectLens(false);
-    orbitWalk=false;
-    walkTime=0;
-    direction=walking=sign;
-    transition=false;
-    walk.textContent='Stop';
-    document.querySelectorAll('[data-view]').forEach(btn=>btn.setAttribute('aria-pressed','false'));
+  const visit=explorer.visit;
+  const stand=document.querySelector<HTMLButtonElement>('#stand')!;
+  const readingPosition=readingSpot(-.76,1.11,.03);
+  let afterVisit:View='path';
+  function leaveLibrary(next:View='path'){
+    movement.reset();
+    afterVisit=next;
+    visit.leave();
+    stand.hidden=true;
   }
-  walk.onclick=()=>walking?pauseWalk():startWalk(direction);
+  stand.onclick=()=>leaveLibrary();
   const movement=walkingInput(document.querySelector<HTMLElement>('#stick')!);
   let following=false,steering=false;
   function stopManual(){
@@ -692,22 +684,38 @@ async function start(){
     if(steering){explorer.stop();dirty=true;}
     steering=following=false;
   }
-  window.addEventListener('blur',pauseWalk);
   let leafView=false;
-  function setView(view: View, animate: boolean){
+  function setView(view: View, animate: boolean,atDoor=false){
+    if(visit.phase!=='outside'&&view!=='library'){
+      if(visit.phase==='seated')leaveLibrary(view);
+      return;
+    }
     stopManual();
     leafView=view==='leaf';
-    pauseWalk();
     selectLens(view==='bend'||view==='leaf');
     controls.minDistance=.83;
     eye.set(...views[view].eye);
     aim.set(...views[view].aim);
+    if(view==='companion'){
+      const portrait=host.clientWidth/host.clientHeight<.82;
+      aim.copy(explorer.root.position).add(new T.Vector3(portrait?.29:.39,.84,-.05));
+      eye.copy(aim).add(new T.Vector3(0,.16,portrait?1.93:.88));
+    }
     if(view==='path' && host.clientWidth/host.clientHeight<.82){
       eye.set(-3.86,1.89,4.62);
       aim.set(-3.15,.54,-3.08);
     }
     if(view==='bend'||view==='leaf'){
       eye.sub(aim).multiplyScalar(Math.max(1,.76*host.clientHeight/host.clientWidth)).add(aim);
+    }
+    if(view==='library'){
+      if(visit.phase==='outside'){
+        visit.start(atDoor,!animate||motion.matches);
+        controls.enabled=false;
+        stand.hidden=!visit.isSeated();
+      }
+      aim.copy(readingSpot(.21,.68,-.19));
+      eye.copy(readingSpot(-.32,1.23,1.92));
     }
     if(view==='library'||view==='treehouse'){
       const distance=Math.max(1, .88*host.clientHeight/host.clientWidth);
@@ -720,7 +728,7 @@ async function start(){
     elapsed=0;
     duration=T.MathUtils.clamp(.68+.074*startEye.distanceTo(eye),.74,1.9);
     if(!transition){
-      controls.minDistance=(view==='garden'||view==='bend')?.83:2.62;
+      controls.minDistance=(view==='library'||view==='companion'||view==='garden'||view==='bend')?.83:2.62;
       camera.position.copy(eye);controls.target.copy(aim);controls.update();
     }
     dirty=true;
@@ -728,29 +736,11 @@ async function start(){
       button.setAttribute('aria-pressed',String(button.dataset.view===view));
     }
   }
-  let orbitWalk=false;
-  controls.addEventListener('start',()=>{leafView=false;transition=false;if(walking)orbitWalk=true;});
+  controls.addEventListener('start',()=>{leafView=false;transition=false;});
   controls.addEventListener('change',()=>{dirty=true;});
-  setView(params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
+  setView(params.has('companion')?'companion':params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
   const toggle=document.querySelector<HTMLButtonElement>('#water')!;
   let paused=motion.matches;
-  const study=document.querySelector<HTMLElement>('#study')!;
-  const quiet=document.querySelector<HTMLButtonElement>('#quiet')!;
-  function quietView(active:boolean){
-    if(active){ stopManual(); pauseWalk(); transition=false; }
-    controls.enabled=!active;
-    study.classList.toggle('quiet',active);
-    quiet.setAttribute('aria-pressed',String(active));
-    if(!active)quiet.focus({preventScroll:true});
-  }
-  quiet.onclick=()=>quietView(true);
-  host.addEventListener('click',()=>{if(!controls.enabled)quietView(false);});
-  window.addEventListener('keydown',event=>{
-    if(!controls.enabled && (event.key==='Escape'||event.key==='Tab'||event.key==='Enter')) {
-      event.preventDefault();quietView(false);
-    }
-  });
-  if(new URLSearchParams(location.search).has('quiet'))quietView(true);
   function renderToggle(){
     toggle.textContent=paused?'Play motion':'Pause motion';
     toggle.setAttribute('aria-pressed',String(paused));
@@ -795,26 +785,53 @@ async function start(){
   let previous=performance.now();
   renderer.setAnimationLoop(now=>{
     const frameMs=now-previous;
-    if(budget.sample(frameMs,!document.hidden && (!paused || walking!==0 || steering || transition) && host.clientWidth>0 && host.clientHeight>0)){
+    if(budget.sample(frameMs,!document.hidden && (!paused || steering || transition) && host.clientWidth>0 && host.clientHeight>0)){
       resizeBuffers(host.clientWidth,host.clientHeight);
     }
     const dt=Math.max(0,Math.min(.05,frameMs/1000));
     previous=now;
     const input=movement.input;
-    if(input.lengthSq()>0&&dt>0){
+    if(visit.phase!=='outside'){
+      if(visit.phase==='seated'){
+        if(input.lengthSq()>0)leaveLibrary();
+      }else{
+        const approaching=visit.phase==='approach';
+        const previousPoint=explorer.root.position.clone();
+        visit.advance(dt);
+        const phase=explorer.visit.phase;
+        if(approaching){
+          // Follow up to the doorway, then settle on the reading table.
+          transition=false;
+          const shift=explorer.root.position.clone().sub(previousPoint);
+          camera.position.add(shift);
+          controls.target.add(shift);
+          if(phase==='enter')setView('library',true);
+        }
+        if(phase==='seated'){
+          movement.reset();
+          stand.hidden=false;
+        }else if(phase==='outside'){
+          controls.enabled=true;
+          setView(afterVisit,true);
+        }
+        renderer.shadowMap.needsUpdate=dirty=true;
+      }
+    }else if(input.lengthSq()>0&&dt>0){
       if(!steering){
-        pauseWalk();
         steering=true;
         transition=leafView=false;
         selectLens(false);
-        direction=1;
-        walk.textContent='Walk to treehouse';
         document.querySelectorAll('[data-view]').forEach(btn=>btn.setAttribute('aria-pressed','false'));
       }
       const azimuth=controls.getAzimuthalAngle();
       const step=new T.Vector3(input.x,0,input.y).applyAxisAngle(new T.Vector3(0,1,0),azimuth).multiplyScalar(dt*1.55);
       const before=explorer.root.position.clone();
       explorer.steer(step,dt);
+      const here=explorer.root.position;
+      if(here.x< -4.46 && here.z> -1.67 && here.z<-.27 && step.x<-.001){
+        setView('library',true,true);
+        return;
+      }
       if(!following){
         const offset=camera.position.clone().sub(controls.target);
         offset.setLength(T.MathUtils.clamp(offset.length(),2.8,4.1));
@@ -835,46 +852,6 @@ async function start(){
       steering=false;
       renderer.shadowMap.needsUpdate=dirty=true;
     }
-    if(walking){
-      const oldPosition=explorer.root.position.clone();
-      walkTime+=dt;
-      const speed=motion.matches?1:.24+.76*T.MathUtils.smootherstep(walkTime,0,.38);
-      const done=explorer.move(walking*dt*.99*speed,dt);
-      const p=explorer.root.position;
-      const turn=T.MathUtils.smoothstep(1.30-p.z,0,3.2);
-      const offset=new T.Vector3(.53-3.31*turn,1.62,3.41-1.25*turn);
-      // Start from the composed path view and ease in behind the walker.
-      const follow=T.MathUtils.smoothstep(1.30-p.z,0,2.45);
-      const portrait=camera.aspect<.82;
-      eye.set(portrait?-.10:-.04,1.52,portrait?3.32:3.00).lerp(offset,follow).add(p);
-      aim.set(portrait?.20:1.07,portrait?.94:1.16,0)
-        .lerp(new T.Vector3(.53-.53*turn,.66,0),follow).add(p);
-      const arrive=T.MathUtils.smoothstep(p.x,-.46,1.65);
-      const upstairs=T.MathUtils.smoothstep(p.y,1.48,balconyHeight);
-      const front=new T.Vector3(-2.69+1.33*upstairs,2.29-1.16*upstairs,1.32+1.17*upstairs);
-      eye.lerp(front.add(p),arrive);
-      aim.lerp(p.clone().add(new T.Vector3(0,.82,0)),arrive);
-      if(cinematic.value && !motion.matches){
-        // Lead the gaze slightly around curves and up the stairway.
-        aim.addScaledVector(explorer.lookAhead(),.32);
-      }
-      const ease=1-Math.exp(-dt*(cinematic.value?4.4:6));
-      if(orbitWalk){
-        const shift=p.clone().sub(oldPosition);
-        camera.position.add(shift);
-        controls.target.add(shift);
-      }else{
-        camera.position.lerp(eye,ease);
-        controls.target.lerp(aim,ease);
-      }
-      renderer.shadowMap.needsUpdate=true;
-      dirty=true;
-      if(done){
-        walking=0;
-        direction=explorer.atEnd()?-1:1;
-        walk.textContent=direction===1?'Walk to treehouse':'Walk back';
-      }
-    }
     if(transition){
       elapsed+=dt;
       if(cinematic.value){
@@ -893,11 +870,17 @@ async function start(){
       if(!transition)controls.minDistance=eye.distanceTo(aim)<2.62?.83:2.62;
       dirty=true;
     }
-    controls.update();
+    if(visit.phase==='sit'||visit.phase==='seated'){
+      transition=false;
+      camera.position.copy(eye);
+      controls.target.copy(aim);
+      camera.lookAt(aim);
+    }else controls.update();
     if (paused && !dirty) return;
     const focalDistance=camera.position.distanceTo(controls.target);
-    focus.value=dirty && !motion.matches && (walking || transition)
+    focus.value=dirty && !motion.matches && transition
       ? T.MathUtils.lerp(focus.value,focalDistance,1-Math.exp(-dt*7)) : focalDistance;
+    if(!paused)cloudUniforms.skyTime.value+=dt;
     skyMesh.position.copy(camera.position);
     if(dirty){
       copies.forEach((o,i)=>{
@@ -924,9 +907,11 @@ async function start(){
       clock.value+=dt;
       stir(clock.value);
       breeze.update(clock.value);
-      if(!walking&&!steering)explorer.idle(clock.value);
+      if(!steering&&(visit.phase==='outside'||visit.phase==='seated'))explorer.idle(clock.value);
       waterMaterial.uniforms.time.value=clock.value*.47;
     }
+    companion.update(explorer.root.position,controls.getAzimuthalAngle(),clock.value,dt,paused,camera.aspect<.82,camera.position,
+      visit.phase!=='outside'&&visit.phase!=='approach'?readingPosition:undefined);
     renderer.render(composite,camera);
     dirty=false;
   });

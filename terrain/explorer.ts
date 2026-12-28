@@ -1,3 +1,4 @@
+import {libraryVisit} from './visit';
 import {footpaths} from './footpaths';
 import {climb} from "./treehouse";
 import {relief} from './daylight';
@@ -191,15 +192,55 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     }
     return done;
   }
+  // Rejoin the normal route before taking the short branch into the library.
+  const turnoff=route.getLengths(1000)[Math.round(5*1000/(route.points.length-1))];
+  const visit=libraryVisit({
+    position:root.position,
+    reach(dt){
+      const remaining=turnoff-progress;
+      if(!manual&&Math.abs(remaining)<.025)return true;
+      move(Math.sign(remaining||1)*Math.min(dt*1.65,Math.max(.01,Math.abs(remaining))),dt);
+      return false;
+    },
+    walk(point,dt){
+      const step=point.clone().sub(root.position);
+      strideDistance+=step.length();
+      if(step.lengthSq()>1e-9){
+        const angle=Math.atan2(-step.x,-step.z)-root.rotation.y;
+        root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*14));
+      }
+      root.position.copy(point);
+      head.rotation.set(0,0,0);
+      body.rotation.set(0,0,0);
+      animate(strideDistance*10,true,1);
+    },
+    settle(point,yaw,bend){
+      const angle=yaw-root.rotation.y;
+      root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*.23;
+      root.position.copy(point);
+      animate(0,false,1);
+      head.rotation.x=-.21*bend;
+      body.rotation.x=-.055*bend;
+      for(const {arm,leg,shin} of limbs){
+        leg.rotation.x=1.49*bend;
+        shin.rotation.x=-1.57*bend;
+        arm.rotation.x=.66*bend;
+      }
+    }
+  });
   function idle(t:number){
     const breath=Math.sin(t*1.69);
     const glance=Math.sin(t*.65)*(.5+.5*Math.sin(t*.93));
     body.scale.y=1+.008*breath;
     head.rotation.set(-.042+.038*Math.cos(.83*t),.26*glance,.037*Math.sin(1.22*t));
+    if(visit.phase==='seated'){
+      head.rotation.x-=.23;
+      head.rotation.y=.28+.043*glance;
+    }
     pack.rotation.z=.008*breath;
     const blink=1-.95*Math.exp(-Math.pow(((t%5.37)-3.21)/.066,2));
     eyes.forEach((eye,i)=>eye.scale.y=(i%2?.005:.019)*blink);
   }
-  return {root,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
+  return {root,visit,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
     atEnd:()=>!manual&&progress===distance,atStart:()=>!manual&&progress===0};
 }

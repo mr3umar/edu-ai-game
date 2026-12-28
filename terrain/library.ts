@@ -318,3 +318,9 @@ export function addLibrary(scene:T.Scene){
     for(const g of parts)g.dispose();
   }
 }
+
+// Floor, threshold and front cushion in the same frame as the furniture.
+export function readingSpot(u:number,height:number,v:number){
+  return new T.Vector3(x+u*Math.cos(yaw)+v*Math.sin(yaw),.46+height,z-u*Math.sin(yaw)+v*Math.cos(yaw));
+}
+export const readingYaw=yaw+Math.PI/2+.16;
