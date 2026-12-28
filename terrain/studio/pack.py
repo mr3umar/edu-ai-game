@@ -14,4 +14,10 @@ v=gaussian_filter(np.clip(layers,0,1.5),(.68,.76,.76,0))
 a[:640]=g
 a[640:]=v.reshape(4,8,80,80,3).transpose(0,2,1,3,4).reshape(320,640,3)
 print('filtered',np.percentile(g,[10,50,90,99]),np.percentile(v,[10,50,90,99]))
-Image.fromarray(np.round(255*np.sqrt(a/1.5)).astype('uint8')).save('terrain/studio/bounce.png',optimize=True)
+visibility=np.load('../studio-data/visibility.npy')
+assert visibility.shape==(640,640) and np.isfinite(visibility).all() and visibility.max()>.6
+# Keep a nonzero alpha floor for browser image decoders.
+alpha=np.ones((960,640,1))
+alpha[:640,:,0]=.35+.65*gaussian_filter(np.clip(visibility,0,1),.88)
+rgba=np.concatenate([np.sqrt(a/1.5),alpha],axis=2)
+Image.fromarray(np.round(255*rgba).astype('uint8')).save('terrain/studio/bounce.png',optimize=True)

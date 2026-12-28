@@ -1,6 +1,9 @@
+import {walkingInput} from './walking';
+import {plantBend} from './benchmark';
+import {FrameBudget} from './quality';
 import {windTips} from './pollinators';
 import {shoreFinish} from './studio/surfaces';
-import {studio,studioLighting,loadAtlas,printGrade} from './studio/look';
+import {studio,studioLighting,gradeExplorer,loadAtlas,printGrade} from './studio/look';
 import {grassPile,rootAt,rootShade} from './grass-pile';
 import {lightLook,filmGrade} from './cinematic';
 import {balconyHeight} from "./treehouse";
@@ -10,6 +13,7 @@ import {horizon} from './horizon';
 import {bakeCove,illuminate,readBake} from './bounce';
 import {coveLight,relief,sunlight as sun} from './daylight';
 import { createExplorer } from './explorer';
+import {aboveLanding,stairTrail,trailDistance,trailShader} from './trail';
 import {bridgeEnds,addBridge, landing, atLanding} from './bridge';
 import { addGarden } from './garden';
 import { addVerge,mossNap } from './verge';
@@ -28,13 +32,14 @@ float riverCenter(float z){return .96*sin(z*.285)+.36*sin(z*.69+1.2);}
 float riverWidth(float z){return 1.70+.29*sin(z*.35+1.1)+.19*cos(z*.72);}
 float islandEdge(vec2 p){
   return (1.-length(vec2((p.x+.42)/8.4,(p.y+.48)/8.04)))*8.
-    +.47*sin(p.x*.67+p.y*.52)+.21*cos(p.x*1.23-p.y*.63);
+    +2.15*smoothstep(-.5,2.,p.x)*smoothstep(4.8,7.,-p.y)+.95*smoothstep(5.,8.,-p.x)+.47*sin(p.x*.67+p.y*.52)+.21*cos(p.x*1.23-p.y*.63);
 }
 float innerBank(vec2 p){
   float z=min(p.y,1.42);
   return length(vec2((p.x-riverCenter(z))*.94,max(0.,p.y-z)*.91))-riverWidth(z)+max(0.,-p.x)*.085;
 }
-float pathCenter(float z){return -3.65+.56*sin(z*.55)+.27*sin(z*1.25);}
+${trailShader}
+float pathCenter(float z){return -3.84+.56*sin(z*.55)+.27*sin(z*1.25)-.47*smoothstep(-.55,1.45,z);}
 float distanceToBank(vec2 p){
   float a=innerBank(p), b=islandEdge(p);
   float corner=max(.96-abs(a-b),0.);
@@ -54,7 +59,7 @@ const smooth = T.MathUtils.smoothstep;
 const riverCenter = (z: number)=>.96*Math.sin(z*.285)+.36*Math.sin(z*.69+1.2);
 const riverWidth = (z: number)=>1.70+.29*Math.sin(z*.35+1.1)+.19*Math.cos(z*.72);
 const islandEdge = (x: number,z: number)=>(1-Math.hypot((x+.42)/8.4,(z+.48)/8.04))*8
-  +.47*Math.sin(x*.67+z*.52)+.21*Math.cos(x*1.23-z*.63);
+  +2.15*smooth(x,-.5,2)*smooth(-z,4.8,7)+.95*smooth(-x,5,8)+.47*Math.sin(x*.67+z*.52)+.21*Math.cos(x*1.23-z*.63);
 function innerBank(x: number,z: number){
   const centerZ=Math.min(z,1.42);
   return Math.hypot((x-riverCenter(centerZ))*.94,Math.max(0,z-centerZ)*.91)-riverWidth(centerZ)+Math.max(0,-x)*.085;
@@ -64,7 +69,7 @@ function bank(x: number,z: number){
   const corner=Math.max(.96-Math.abs(a-b),0);
   return Math.min(a,b)-corner*corner/(4*.96);
 }
-const path = (z: number)=>-3.65+.56*Math.sin(z*.55)+.27*Math.sin(z*1.25);
+const path = (z: number)=>-3.84+.56*Math.sin(z*.55)+.27*Math.sin(z*1.25)-.47*smooth(z,-.55,1.45);
 function lift(x: number,z: number) {
   const d=bank(x,z);
   const bankY=T.MathUtils.lerp(-1.17,.36,smooth(d,-2.0,.86));
@@ -76,7 +81,16 @@ function lift(x: number,z: number) {
   const bed=bankY<-.12?-.12+(bankY+.12)*.59:bankY;
   const hummocks=.12*Math.sin(z*2.2+x*.4)*Math.cos(x*2.7-z*.65)+.045*Math.sin(z*5.1+x*2.4);
   const wild=bed+hills+hollow+(.063*Math.sin(z*.9+x*1.3)+hummocks)*smooth(d,-.27,1.05);
-  const verge=(1-smooth(Math.abs(x-path(z)),.94,1.65))*smooth(d,.02,.68)*smooth(6.88-Math.abs(z),0,1);
+  const verge=(1-smooth(Math.abs(x-path(z)),1.17,1.88))*smooth(d,.02,.68)*smooth(6.88-Math.abs(z),0,1);
+  if(x>.35){
+    const apron=.54+.045*smooth(x,2.25,4.65);
+    const shore=smooth(z-stairTrail(x),.76,1.42)*(1-smooth(z,-.90,.62))*smooth(x,.62,1.7)*(1-smooth(x,5.3,6.6));
+    // Keep the landing and the tree roots on the same shelf above the river.
+    const shelf=smooth(x,.62,1.72)*(1-smooth(x,5.32,6.15))*smooth(-z,3.7,4.48)*(1-smooth(-z,7.46,8.58));
+    const bankLevel=T.MathUtils.lerp(T.MathUtils.lerp(wild,Math.min(wild,.195+.04*Math.sin(3*x+z)),shore),.524,shelf);
+    const blend=1-smooth(trailDistance(x,z),.07,.86);
+    return landing(x,z,T.MathUtils.lerp(bankLevel,apron,blend));
+  }
   return landing(x,z,T.MathUtils.lerp(inLibrary(x,z)?Math.min(.28,wild):wild,.34+.036*Math.cos(z*1.25),verge));
 }
 
@@ -115,12 +129,13 @@ terrainMaterial.onBeforeCompile=shader=>{
   vec3 grass=mix(vec3(.115,.224,.018),vec3(.32,.46,.048),large*.79+detail*.18);
   grass*=.82+.22*noise(p*3.1)+.09*detail+.06*grain;
   float center=pathCenter(p.y);
-  float pathEdge=abs(p.x-center)+.105*noise(p*3.8);
-  vec3 tile=vec3(.63,.36,.264)*(.88+.17*detail+.12*grain);
+  float edge=min(abs(p.x-center)-1.14,trailDistance(p));
+  float pathEdge=edge+.91+.075*noise(p*3.8);
+  vec3 tile=vec3(.73,.456,.344)*(.88+.17*detail+.12*grain);
   vec3 color=mix(sand,grass,grassMask);
   float pathEnds=smoothstep(-6.8,-5.58,p.y)*(1.-smoothstep(5.10,6.68,p.y));
   color=mix(color,tile,(1.-smoothstep(.94,1.015,pathEdge))*pathEnds*smoothstep(.16,.59,d));
-  float border=abs(abs(p.x-center)-.931);
+  float border=abs(edge-.021);
   color*=1.-.36*exp(-16.*border)*pathEnds;
   color*=.46+.54*smoothstep(-.22,.47,d);
   diffuseColor.rgb=color;
@@ -255,7 +270,7 @@ ${noiseGLSL}
 void main(){
   vec3 r=normalize(ray);
   vec3 color=mix(vec3(.55,.79,.85),vec3(.056,.40,.91),smoothstep(-.015,.31,r.y));
-  if(studio)color=mix(vec3(.68,.835,.96),vec3(.135,.51,.96),smoothstep(-.04,.39,r.y));
+  if(studio)color=mix(vec3(.62,.82,.97),vec3(.095,.455,.98),smoothstep(-.035,.35,r.y));
   vec2 p=r.xz / max(.035,r.y+.08);
   float cloud=noise(p*.53+vec2(7.,4.))* .61 + noise(p*1.14+32.)*.28+noise(p*2.1)*.11;
   vec2 billow=vec2(atan(r.x,-r.z),r.y)*vec2(6.,9.);
@@ -270,10 +285,12 @@ void main(){
 });
 
 const views = {
-  garden: { eye: [-4.96,.972,1.65], aim: [-4.32,.669,1.16] },
-  path: { eye: [-3.80,1.88,4.30], aim: [-1.01,.99,-3.20] },
-  library: { eye: [-2.42,2.84,2.33], aim: [-5.46,2.25,-1.64] },
-  treehouse: { eye: [-.92,3.57,.32], aim: [2.44,2.99,-5.94] },
+  leaf: { eye: [2.28,7.62,-3.24], aim: [2.71,5.65,-5.11] },
+  bend: { eye: [-2.84,1.213,1.005], aim: [-2.265,.636,-.028] },
+  garden: { eye: [-5.83,.972,1.65], aim: [-5.19,.669,1.16] },
+  path: { eye: [-4.18,2.09,4.64], aim: [-1.35,1.02,-3.20] },
+  library: { eye: [-3.28,2.84,2.03], aim: [-6.32,2.25,-1.94] },
+  treehouse: { eye: [.10,3.83,.39], aim: [3.10,2.29,-6.35] },
   shore: { eye: [-1.95,1.31,2.69], aim: [1.19,-.64,-3.94] },
   map: { eye: [7.75,20.0,11.3], aim: [0,0,0] },
 } satisfies Record<string,{eye:[number,number,number];aim:[number,number,number]}>;
@@ -287,8 +304,8 @@ function rng(seed: number){
 // A low, continuous cushion beneath the fine tips. Keep paving and landings clear.
 function turfHeight(x:number,z:number){
   const ground=lift(x,z);
-  if(atLanding(x,z,.13))return ground;
-  const verge=smooth(Math.abs(x-path(z)),.98,1.28)*smooth(bank(x,z),-.12,.39);
+  if(aboveLanding(x,z)||trailDistance(x,z)<.09||atLanding(x,z,.13))return ground;
+  const verge=smooth(Math.abs(x-path(z)),1.21,1.51)*smooth(bank(x,z),-.12,.39);
   const folds=Math.sin(5.1*x+2.7*z)*Math.cos(4.2*z-1.7*x);
   const tufts=Math.sin(9.8*x-3.3*z)*Math.sin(7.8*z+2.6*x);
   return ground+verge*(.047+.041*folds+.019*tufts);
@@ -311,7 +328,7 @@ function addGrass(scene:T.Scene){
   strand.setAttribute('position',new T.BufferAttribute(blades,3));
   strand.setIndex([0,1,2,1,3,2,2,3,4,3,5,4,4,5,6]);
   strand.computeVertexNormals();
-  const count=118000;
+  const count=134000;
   const instanced=new T.InstancedMesh(strand,new T.MeshStandardMaterial({color:0xffffff,roughness:1,side:T.DoubleSide}),count);
   instanced.material.onBeforeCompile=program=>{
     program.uniforms.rootShade={value:rootShade};
@@ -341,7 +358,7 @@ function addGrass(scene:T.Scene){
   for(let i=0;i<37000 && written<105000-7;i++){
     const z=-8.5+random()*17, x=-8.4+random()*16.8;
     const d=bank(x,z);
-    if(inLibrary(x,z)||atLanding(x,z,.07)||d<-.26+random()*.32 || (Math.abs(z)<6.55&&Math.abs(x-path(z))<.94+random()*.08)) continue;
+    if(aboveLanding(x,z)||trailDistance(x,z)<.09||inLibrary(x,z)||atLanding(x,z,.07)||d<-.26+random()*.32 || (Math.abs(z)<6.55&&Math.abs(x-path(z))<1.17+random()*.08)) continue;
     const patch=.5+.5*Math.sin(x*4+z*2.1)*Math.cos(z*3.7-x);
     const clusterScale=.040+patch*.044+Math.pow(random(),3)*.034;
     const color=random();
@@ -358,14 +375,15 @@ function addGrass(scene:T.Scene){
   }
   // Short, closely spaced fibres in the two foreground flower beds.
   const nap=rng(383);
-  for(const [cx,cz] of [[-4.44,1.19],[-1.91,1.24]]){
-    for(let i=0;i<6500;i++){
+  for(const [cx,cz] of [[-5.31,1.19],[-1.91,1.24]]){
+    for(let i=0;i<12800 && written<count;i++){
       const x=cx+1.48*(nap()-.5),z=cz+1.56*(nap()-.5);
       const density=1-smooth(Math.hypot(x-cx,z-cz),.4,.74);
-      if(nap()>density||Math.abs(x-path(z))<1.015||bank(x,z)<.12||inLibrary(x,z))continue;
+      if(nap()>density||Math.abs(x-path(z))<1.245||bank(x,z)<.12||inLibrary(x,z))continue;
       dummy.position.set(x,turfHeight(x,z)-.009,z);
       dummy.rotation.set(0,nap()*6.28,(nap()-.5)*.65);
-      dummy.scale.set(.16+.09*nap(),.038+.039*nap(),.064);
+      const ripple=Math.sin(x*22+z*7)*Math.sin(z*16-x*6);
+      dummy.scale.set(.13+.08*nap(),.052+.034*nap()+.013*ripple,.058);
       dummy.updateMatrix();
       tint.setHSL(.194+.023*nap(),.61,.20+.058*nap());
       instanced.setMatrixAt(written,dummy.matrix);
@@ -431,7 +449,7 @@ function addShoreStones(scene:T.Scene){
     const x=around ? -.42+Math.cos(angle)*(7.72+random()*.53)
       : riverCenter(Math.min(z,1.42))+side*(riverWidth(Math.min(z,1.42))-.56+random()*.72);
     const d=bank(x,z);
-    if(atLanding(x,z,.08)||d<-.55 || d>.51 || (Math.abs(z)<6.4 && Math.abs(x-path(z))<.96)) continue;
+    if(trailDistance(x,z)<.21||atLanding(x,z,.08)||d<-.55 || d>.51 || (Math.abs(z)<6.4 && Math.abs(x-path(z))<1.19)) continue;
     const radius=.044+Math.pow(random(),2.4)*.254;
     rootAt(x,z,radius*1.85);
     dummy.position.set(x,lift(x,z)-radius*.06,z);
@@ -493,7 +511,7 @@ function addMossBank(scene:T.Scene){
     const z=-7.07+random()*12.23;
     const sign=random()<.5?-1:1;
     const x=riverCenter(Math.min(z,1.42))+sign*(riverWidth(Math.min(z,1.42))+-.22+random()*.55);
-    if(atLanding(x,z,.18)||bank(x,z)<-.10 || bank(x,z)>1.0 || Math.abs(x-path(z))<1.16) continue;
+    if(trailDistance(x,z)<.23||atLanding(x,z,.18)||bank(x,z)<-.10 || bank(x,z)>1.0 || Math.abs(x-path(z))<1.39) continue;
     const radius=.085+Math.pow(random(),1.8)*.30;
     rootAt(x,z,radius*1.85);
     dummy.position.set(x,lift(x,z)-radius*.08,z);
@@ -515,11 +533,12 @@ async function start(){
   renderer.shadowMap.type=T.PCFShadowMap;
   renderer.shadowMap.autoUpdate=false;
   renderer.shadowMap.needsUpdate=true;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.55));
+  const budget=new FrameBudget();
   renderer.domElement.setAttribute('aria-hidden','true');
   host.append(renderer.domElement);
   const scene=new T.Scene();
-  scene.fog=new T.FogExp2('#bbe0ff',.018);
+  const islandFog=new T.FogExp2('#bbe0ff',.018);
+  scene.fog=islandFog;
   const fill=coveLight(scene,sun);
   const light=new T.DirectionalLight('#fff1db',3.89);
   light.position.copy(sun).multiplyScalar(30);
@@ -540,11 +559,13 @@ async function start(){
   groundGrain=stoneGrain();
   addPaving(scene,lift,bank,path,groundGrain);
   addKerb(scene,lift,bank,path);
+  addPaving(scene,lift,bank,path,groundGrain,true);
+  addKerb(scene,lift,bank,path,true);
   const water=new T.Mesh(new T.PlaneGeometry(200,200).rotateX(-Math.PI*.5),waterMaterial);
   water.position.y=-.12;
   const camera=new T.PerspectiveCamera(52,1,.08,180);
   const clock={value:0};
-  const {scene:composite,target:refractedView,focus,sunDepth}=createLandscapePass(camera,clock,cinematic,light.shadow.matrix);
+  const {scene:composite,target:refractedView,focus,sunDepth,closeLens}=createLandscapePass(camera,clock,cinematic,light.shadow.matrix);
   waterMaterial.uniforms.substrate.value=refractedView.texture;
   waterMaterial.uniforms.floorDepth.value=refractedView.depthTexture;
   composite.add(water);
@@ -553,6 +574,7 @@ async function start(){
   addMossBank(scene);
   addVerge(scene,lift,bank,path,rng(535));
   const flowers=addGarden(scene,lift,bank,path);
+  plantBend(scene,turfHeight,path,groundGrain,rng(4711));
   addBridge(scene,groundGrain);
   addLibrary(scene);
   if(new URLSearchParams(location.search).has('bake')){
@@ -565,18 +587,19 @@ async function start(){
     console.warn('Studio lighting unavailable',error);
     return null;
   });
+  gradeExplorer(explorer.root);
   illuminate(scene,volume,atlas);
   scene.traverse(obj=>{
     if(obj instanceof T.Mesh && obj.material.isMeshStandardMaterial){
       obj.receiveShadow=true;
-      obj.castShadow=obj!==turf;
+      obj.castShadow=obj!==turf && !obj.userData.fibres;
     }
   });
 
   horizon(scene);
   const stir=windTips(composite,turfHeight);
   stir(0);
-  const breeze=addBreeze(composite,scene,lift,flowers);
+  const breeze=addBreeze(composite,scene,lift,flowers,{sunDepth,sunMatrix:{value:light.shadow.matrix}});
   // The moving layer reuses the static sun's shadow texture. A silhouette in
   // the cached pass keeps the explorer grounded when the camera is still.
   const shadow=explorer.root.clone();
@@ -613,6 +636,8 @@ async function start(){
     studio.value=mode==='studio' && !!atlas;
     cinematic.value=mode!=='original';
     lightLook(light,fill,scene,cinematic.value);
+    // Studio already applies distance haze in the landscape pass.
+    islandFog.density=studio.value?0:.018;
     if(studio.value)studioLighting(light,fill,scene);
     movingSun.color.copy(light.color);
     movingSun.intensity=light.intensity;
@@ -631,7 +656,7 @@ async function start(){
   const params=new URLSearchParams(location.search);
   setLook(params.has('original')?'original':params.has('cinematic')?'cinematic':'studio');
   const walk=document.querySelector<HTMLButtonElement>('#walk')!;
-  let walking=0;
+  let walking=0,walkTime=0;
   let direction=1;
   function pauseWalk(){
     if(!walking)return;
@@ -641,32 +666,48 @@ async function start(){
     dirty=true;
     renderer.shadowMap.needsUpdate=true;
   }
+  function selectLens(close:boolean){
+    if(closeLens.value===close)return;
+    closeLens.value=close;
+    if(host.clientWidth && host.clientHeight)resizeBuffers(host.clientWidth,host.clientHeight);
+  }
   function startWalk(sign:number){
+    stopManual();
     if((sign===1&&explorer.atEnd())||(sign===-1&&explorer.atStart()))return;
     controls.minDistance=2.62;
+    leafView=false;
+    selectLens(false);
+    orbitWalk=false;
+    walkTime=0;
     direction=walking=sign;
     transition=false;
     walk.textContent='Stop';
     document.querySelectorAll('[data-view]').forEach(btn=>btn.setAttribute('aria-pressed','false'));
   }
   walk.onclick=()=>walking?pauseWalk():startWalk(direction);
-  const keyDirection=(key:string)=>['ArrowUp','w','W'].includes(key)?1:['ArrowDown','s','S'].includes(key)?-1:0;
-  window.addEventListener('keydown',event=>{
-    const sign=keyDirection(event.key);
-    if(controls.enabled&&sign&&!event.repeat){event.preventDefault();startWalk(sign);}
-  });
-  window.addEventListener('keyup',event=>{
-    if(keyDirection(event.key)===walking)pauseWalk();
-  });
+  const movement=walkingInput(document.querySelector<HTMLElement>('#stick')!);
+  let following=false,steering=false;
+  function stopManual(){
+    movement.reset();
+    if(steering){explorer.stop();dirty=true;}
+    steering=following=false;
+  }
   window.addEventListener('blur',pauseWalk);
+  let leafView=false;
   function setView(view: View, animate: boolean){
+    stopManual();
+    leafView=view==='leaf';
     pauseWalk();
+    selectLens(view==='bend'||view==='leaf');
     controls.minDistance=.83;
     eye.set(...views[view].eye);
     aim.set(...views[view].aim);
     if(view==='path' && host.clientWidth/host.clientHeight<.82){
       eye.set(-3.86,1.89,4.62);
       aim.set(-3.15,.54,-3.08);
+    }
+    if(view==='bend'||view==='leaf'){
+      eye.sub(aim).multiplyScalar(Math.max(1,.76*host.clientHeight/host.clientWidth)).add(aim);
     }
     if(view==='library'||view==='treehouse'){
       const distance=Math.max(1, .88*host.clientHeight/host.clientWidth);
@@ -679,7 +720,7 @@ async function start(){
     elapsed=0;
     duration=T.MathUtils.clamp(.68+.074*startEye.distanceTo(eye),.74,1.9);
     if(!transition){
-      controls.minDistance=view==='garden'?.83:2.62;
+      controls.minDistance=(view==='garden'||view==='bend')?.83:2.62;
       camera.position.copy(eye);controls.target.copy(aim);controls.update();
     }
     dirty=true;
@@ -687,15 +728,16 @@ async function start(){
       button.setAttribute('aria-pressed',String(button.dataset.view===view));
     }
   }
-  controls.addEventListener('start',()=>{transition=false;pauseWalk();});
+  let orbitWalk=false;
+  controls.addEventListener('start',()=>{leafView=false;transition=false;if(walking)orbitWalk=true;});
   controls.addEventListener('change',()=>{dirty=true;});
-  setView(new URLSearchParams(location.search).has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
+  setView(params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
   const toggle=document.querySelector<HTMLButtonElement>('#water')!;
   let paused=motion.matches;
   const study=document.querySelector<HTMLElement>('#study')!;
   const quiet=document.querySelector<HTMLButtonElement>('#quiet')!;
   function quietView(active:boolean){
-    if(active){ pauseWalk(); transition=false; }
+    if(active){ stopManual(); pauseWalk(); transition=false; }
     controls.enabled=!active;
     study.classList.toggle('quiet',active);
     quiet.setAttribute('aria-pressed',String(active));
@@ -731,8 +773,18 @@ async function start(){
     if(document.querySelector('[data-view="path"][aria-pressed="true"]'))setView('path',false);
     if(document.querySelector('[data-view=treehouse][aria-pressed=true]'))setView('treehouse',false);
     if(document.querySelector('[data-view=library][aria-pressed=true]'))setView('library',false);
+    if(document.querySelector('[data-view=bend][aria-pressed=true]'))setView('bend',false);
+    if(leafView)setView('leaf',false);
     camera.updateProjectionMatrix();
-    renderer.setSize(width,height,false);
+    resizeBuffers(width,height);
+  }
+  function resizeBuffers(width:number,height:number){
+    const touch=matchMedia('(pointer: coarse)').matches;
+    // Sample thin leaf edges above CSS resolution when the frame budget allows.
+    const supersample=closeLens.value && !touch && budget.level===0;
+    const ratio=budget.ratio(width,height,supersample?Math.max(1.4,devicePixelRatio):devicePixelRatio,touch);
+    renderer.setDrawingBufferSize(width,height,ratio);
+    host.dataset.quality=['full','balanced','light'][budget.level];
     const pixels=renderer.getDrawingBufferSize(waterMaterial.uniforms.screenSize.value);
     mirrorTarget.setSize(Math.ceil(pixels.x*.55),Math.ceil(pixels.y*.55));
     refractedView.setSize(pixels.x,pixels.y);
@@ -742,10 +794,52 @@ async function start(){
   resize();
   let previous=performance.now();
   renderer.setAnimationLoop(now=>{
-    const dt=Math.min(.05,(now-previous)/1000);
+    const frameMs=now-previous;
+    if(budget.sample(frameMs,!document.hidden && (!paused || walking!==0 || steering || transition) && host.clientWidth>0 && host.clientHeight>0)){
+      resizeBuffers(host.clientWidth,host.clientHeight);
+    }
+    const dt=Math.max(0,Math.min(.05,frameMs/1000));
     previous=now;
+    const input=movement.input;
+    if(input.lengthSq()>0&&dt>0){
+      if(!steering){
+        pauseWalk();
+        steering=true;
+        transition=leafView=false;
+        selectLens(false);
+        direction=1;
+        walk.textContent='Walk to treehouse';
+        document.querySelectorAll('[data-view]').forEach(btn=>btn.setAttribute('aria-pressed','false'));
+      }
+      const azimuth=controls.getAzimuthalAngle();
+      const step=new T.Vector3(input.x,0,input.y).applyAxisAngle(new T.Vector3(0,1,0),azimuth).multiplyScalar(dt*1.55);
+      const before=explorer.root.position.clone();
+      explorer.steer(step,dt);
+      if(!following){
+        const offset=camera.position.clone().sub(controls.target);
+        offset.setLength(T.MathUtils.clamp(offset.length(),2.8,4.1));
+        offset.y=Math.max(1.03,offset.y);
+        controls.minDistance=1.4;
+        controls.target.copy(explorer.root.position);
+        controls.target.y+=.82;
+        camera.position.copy(controls.target).add(offset);
+        following=true;
+      }else{
+        const shift=explorer.root.position.clone().sub(before);
+        camera.position.add(shift);
+        controls.target.add(shift);
+      }
+      renderer.shadowMap.needsUpdate=dirty=true;
+    }else if(steering){
+      explorer.stop();
+      steering=false;
+      renderer.shadowMap.needsUpdate=dirty=true;
+    }
     if(walking){
-      const done=explorer.move(walking*dt*.99);
+      const oldPosition=explorer.root.position.clone();
+      walkTime+=dt;
+      const speed=motion.matches?1:.24+.76*T.MathUtils.smootherstep(walkTime,0,.38);
+      const done=explorer.move(walking*dt*.99*speed,dt);
       const p=explorer.root.position;
       const turn=T.MathUtils.smoothstep(1.30-p.z,0,3.2);
       const offset=new T.Vector3(.53-3.31*turn,1.62,3.41-1.25*turn);
@@ -760,9 +854,19 @@ async function start(){
       const front=new T.Vector3(-2.69+1.33*upstairs,2.29-1.16*upstairs,1.32+1.17*upstairs);
       eye.lerp(front.add(p),arrive);
       aim.lerp(p.clone().add(new T.Vector3(0,.82,0)),arrive);
-      const ease=1-Math.exp(-dt*(cinematic.value?4.9:6));
-      camera.position.lerp(eye,ease);
-      controls.target.lerp(aim,ease);
+      if(cinematic.value && !motion.matches){
+        // Lead the gaze slightly around curves and up the stairway.
+        aim.addScaledVector(explorer.lookAhead(),.32);
+      }
+      const ease=1-Math.exp(-dt*(cinematic.value?4.4:6));
+      if(orbitWalk){
+        const shift=p.clone().sub(oldPosition);
+        camera.position.add(shift);
+        controls.target.add(shift);
+      }else{
+        camera.position.lerp(eye,ease);
+        controls.target.lerp(aim,ease);
+      }
       renderer.shadowMap.needsUpdate=true;
       dirty=true;
       if(done){
@@ -791,7 +895,9 @@ async function start(){
     }
     controls.update();
     if (paused && !dirty) return;
-    focus.value=camera.position.distanceTo(controls.target);
+    const focalDistance=camera.position.distanceTo(controls.target);
+    focus.value=dirty && !motion.matches && (walking || transition)
+      ? T.MathUtils.lerp(focus.value,focalDistance,1-Math.exp(-dt*7)) : focalDistance;
     skyMesh.position.copy(camera.position);
     if(dirty){
       copies.forEach((o,i)=>{
@@ -818,7 +924,7 @@ async function start(){
       clock.value+=dt;
       stir(clock.value);
       breeze.update(clock.value);
-      if(!walking)explorer.idle(clock.value);
+      if(!walking&&!steering)explorer.idle(clock.value);
       waterMaterial.uniforms.time.value=clock.value*.47;
     }
     renderer.render(composite,camera);

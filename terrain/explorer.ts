@@ -1,3 +1,4 @@
+import {footpaths} from './footpaths';
 import {climb} from "./treehouse";
 import {relief} from './daylight';
 import * as T from 'three';
@@ -111,17 +112,20 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   });
   // Use the same arch profile as the visible planks.
   const approach=[1.30,.98,.55,.12,-.35,-.65].map(z=>{
-    const x=T.MathUtils.lerp(path(z),-3.76,T.MathUtils.smoothstep(z,-.65,1.08));
+    const x=T.MathUtils.lerp(path(z),-3.87,T.MathUtils.smoothstep(z,-.65,1.08));
     return new T.Vector3(x,lift(x,z)+.023,z);
   });
-  approach.push(new T.Vector3(-3.99,.36,-1.15),new T.Vector3(-3.65,.36,-1.59));
+  approach.push(new T.Vector3(-3.80,.36,-.95),new T.Vector3(-3.36,.36,-1.18));
   const route=new T.CatmullRomCurve3([...approach,...crossing(),...climb()]);
   route.arcLengthDivisions=1000;
   const distance=route.getLength();
+  const trails=footpaths(route,path,lift);
+  let manual=false,strideDistance=0;
   let progress=0, facing=1;
   function pose(direction:number,moving:boolean){
     facing=direction;
     head.rotation.set(0,0,0);
+    body.rotation.x=body.rotation.z=pack.rotation.x=0;
     body.scale.y=1;
     eyes.forEach((eye,i)=>eye.scale.y=i%2?.005:.019);
     const t=progress/distance;
@@ -130,12 +134,14 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     root.rotation.y=Math.atan2(-forward.x,-forward.z);
     // Turn toward the sea on reaching the balcony.
     if(direction>0)root.rotation.y+=1.43*T.MathUtils.smoothstep(t,.976,1);
-    const phase=progress*10;
+    animate(progress*10,moving,direction,t===0);
+  }
+  function animate(phase:number,moving:boolean,direction:number,start=false){
     body.position.y=moving?.011*Math.sin(phase)**2:0;
     body.rotation.y=moving?.055*Math.sin(phase):0;
     pack.rotation.z=moving?.04*Math.sin(phase):0;
     for(const {side,arm,leg,shin} of limbs){
-      const stride=moving?side*Math.sin(phase)*direction:(t===0?side*.52:0);
+      const stride=moving?side*Math.sin(phase)*direction:(start?side*.52:0);
       const bend=moving?Math.max(0,side*Math.cos(phase))*.54:0;
       arm.rotation.x=-stride*.39;
       leg.rotation.x=stride*.45+bend*.45;
@@ -143,10 +149,46 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     }
   }
   pose(1,false);
-  function move(delta:number){
+  function ahead(amount:number){
+    return route.getPointAt(T.MathUtils.clamp((progress+amount*facing)/distance,0,1)).sub(root.position);
+  }
+  function steer(displacement:T.Vector3,dt:number,rejoin=false){
+    manual=true;
+    const old=root.position.clone();
+    if(rejoin){
+      if(!trails.rejoin(root.position,progress,displacement.length())){manual=false;return;}
+    }else progress=trails.step(root.position,displacement,progress);
+    const change=root.position.clone().sub(old);
+    strideDistance+=change.length();
+    if(change.lengthSq()>1e-9){
+      const yaw=Math.atan2(-change.x,-change.z)-root.rotation.y;
+      root.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*(1-Math.exp(-dt*16));
+    }
+    head.rotation.set(0,0,0);
+    body.rotation.x=0;
+    body.scale.y=1;
+    animate(strideDistance*10,change.lengthSq()>1e-9,1);
+  }
+  function move(delta:number,dt:number){
+    if(manual){
+      steer(new T.Vector3(delta,0,0),dt,true);
+      if(manual)return false;
+    }
+    const yaw=root.rotation.y;
+    const remaining=delta>0?distance-progress:progress;
+    delta*=.32+.68*T.MathUtils.smoothstep(remaining,0,.45);
     progress=T.MathUtils.clamp(progress+delta,0,distance);
     const done=progress===0||progress===distance;
     pose(Math.sign(delta),!done);
+    if(!done){
+      const turn=root.rotation.y-yaw;
+      root.rotation.y=yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*13));
+      const grade=ahead(.22).y;
+      body.rotation.x=-.33*grade;
+      head.rotation.x=.46*grade;
+      body.rotation.z=.024*Math.cos(progress*10);
+      pack.rotation.x=.028*Math.sin(progress*20-.6);
+    }
     return done;
   }
   function idle(t:number){
@@ -158,6 +200,6 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     const blink=1-.95*Math.exp(-Math.pow(((t%5.37)-3.21)/.066,2));
     eyes.forEach((eye,i)=>eye.scale.y=(i%2?.005:.019)*blink);
   }
-  return {root,move,idle,stop:()=>pose(facing,false),
-    atEnd:()=>progress===distance,atStart:()=>progress===0};
+  return {root,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
+    atEnd:()=>!manual&&progress===distance,atStart:()=>!manual&&progress===0};
 }

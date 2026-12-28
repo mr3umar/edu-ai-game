@@ -97,8 +97,10 @@ export function illuminate(scene:T.Scene,volume:T.Data3DTexture,atlas:T.Texture|
         vec4 lightField=texture(coveVolume,coord);
         reflectedLight.indirectDiffuse*=.41+.59*lightField.a;
         if(studio){
-          vec3 bounced=studioBounce(probePosition,worldN);
-          reflectedLight.indirectDiffuse+=diffuseColor.rgb*(bounced*.59+lightField.rgb*.075);
+          vec4 bounced=studioBounce(probePosition,worldN);
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*(bounced.rgb*.72+lightField.rgb*.065);
+          reflectedLight.indirectDiffuse*=mix(vec3(.47,.49,.56),vec3(1.),bounced.a);
+          reflectedLight.indirectSpecular*=.54+.46*bounced.a;
         }else reflectedLight.indirectDiffuse+=diffuseColor.rgb*lightField.rgb*.26;
         reflectedLight.indirectSpecular*=.55+.45*lightField.a;`);
     };

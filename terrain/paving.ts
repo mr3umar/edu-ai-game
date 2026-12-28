@@ -1,3 +1,4 @@
+import {stairTrail} from './trail';
 import {sandstone} from './studio/surfaces';
 import {relief} from './daylight';
 import { nearBridge } from './bridge';
@@ -18,25 +19,28 @@ function clip(items: T.Vector2[], normal: T.Vector2, boundary: number) {
   return output;
 }
 
-export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,texture:T.Texture){
-  const lane=.91;
-  const lo=-6.57,hi=6.60;
+export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,texture:T.Texture,far=false){
+  const lane=far?.81:1.14;
+  const lo=far?1.32:-6.57,hi=far?6.45:6.6;
+  const rows=far?11:27;
+  // Rotate the paving coordinates a quarter turn for the far bank.
+  const centerAt=far?(x:number)=>-stairTrail(x):path;
   const sites:T.Vector2[]=[];
   let state=349;
   const rnd=()=>{state=(Math.imul(1664525,state)+1013904223)>>>0;return state/4294967296;};
   const tone=['#eac09f','#e7aa91','#ffbd9f','#f0caa3','#dfb194','#e9baa4','#ffd7af'];
   const pieces=tone.map(()=>[] as T.BufferGeometry[]);
-  for(let i=0;i<29;i++){
-    const count=i%4===1?2:3;
+  for(let i=0;i<rows;i++){
+    const count=(far?2:3)+(i%4===1?0:1);
     for(let j=0;j<count;j++) sites.push(new T.Vector2(
       -lane+(j+.5)*lane*2/count+(rnd()-.5)*.28,
-      lo+(i+.5)*(hi-lo)/29+(rnd()-.5)*.37+(j%2)*.13,
+      lo+(i+.5)*(hi-lo)/rows+(rnd()-.5)*.37+(j%2)*.13,
     ));
   }
   let tileNumber=0;
   for(const center of sites){
-    const centerX=path(center.y)+center.x;
-    if(bank(centerX,center.y)<.38) continue;
+    const centerX=centerAt(center.y)+center.x;
+    if((far?bank(center.y,-centerX):bank(centerX,center.y))<.38) continue;
     let corners=[new T.Vector2(-lane,lo),new T.Vector2(lane,lo),new T.Vector2(lane,hi),new T.Vector2(-lane,hi)];
     for(const other of sites){
       if(other===center) continue;
@@ -47,7 +51,7 @@ export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,text
     if(corners.length<3) continue;
     const points=corners.map(vertex=>{
       const at=center.clone().lerp(vertex,.818);
-      return new T.Vector2(path(at.y)+at.x-centerX,-(at.y-center.y));
+      return new T.Vector2(centerAt(at.y)+at.x-centerX,-(at.y-center.y));
     });
     const profile=new T.Shape();
     const inset=.39+rnd()*.09;
@@ -73,7 +77,8 @@ export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,text
     }));
     for(let i=0;i<positions.count;i++){
       const dx=positions.getX(i), dz=positions.getZ(i);
-      const x=centerX+dx,z=center.y+dz;
+      const u=centerX+dx,v=center.y+dz;
+      const x=far?v:u,z=far?-u:v;
       positions.setXYZ(i,x,positions.getY(i)+lift(x,z)-.025,z);
       uv.setXY(i,x*.82,z*.82);
       if(engraved && width>.104){
@@ -127,7 +132,7 @@ export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,text
   }
 }
 
-export function addKerb(scene:T.Scene,lift:Height,bank:Height,path:Sample){
+export function addKerb(scene:T.Scene,lift:Height,bank:Height,path:Sample,far=false){
   const material=new T.MeshStandardMaterial({color:'#e7b395',roughness:.94});
   material.onBeforeCompile=shader=>{
     shader.vertexShader='varying vec3 curb;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n curb=position;');
@@ -147,8 +152,10 @@ export function addKerb(scene:T.Scene,lift:Height,bank:Height,path:Sample){
       points=[];
     };
     for(let i=0;i<64;i++){
-      const z=-6.42+i*.201;
-      const x=path(z)+side*(.928+.012*Math.sin(z*4.3));
+      const s=far?1.32+i*5.13/63:-6.42+i*.201;
+      const offset=side*((far?.828:1.158)+.012*Math.sin(s*4.3));
+      const x=far?s:path(s)+offset,z=far?stairTrail(s)+offset:s;
+      if((far&&side<0&&x<2.88)||(!far&&side<0&&z> -2.85&&z<-.57)){flush();continue;}
       if(nearBridge(x,z,.09)||bank(x,z)<.25){flush();continue;}
       points.push(new T.Vector3(x,lift(x,z)+.012,z));
     }

@@ -3,7 +3,7 @@ import {sunlight} from './daylight';
 
 // Closed cross sections roll the highlights around both faces of the leaf.
 export function cushion(blade:boolean){
-  const sides=16,rows=blade?18:12;
+  const sides=20,rows=blade?22:14;
   const xyz:number[]=[],uv:number[]=[],indices:number[]=[];
   for(let j=0;j<=rows;j++){
     const t=.5-.5*Math.cos(Math.PI*j/rows);
@@ -13,7 +13,7 @@ export function cushion(blade:boolean){
       const across=.5*u*width;
       const arch=blade?-.29*Math.sin(Math.PI*t)+.11*t*t:-.13*Math.sin(Math.PI*t)+.085*t*t;
       const fold=(blade?.093:.055)*width*(u*u-1);
-      const thickness=(blade?.062:.118)*width*v;
+      const thickness=(blade?.078:.135)*width*v;
       xyz.push(across,t,arch+fold+thickness);
       uv.push(.5+across,t);
       if(j){
@@ -45,7 +45,10 @@ export function velvet(options:T.MeshStandardMaterialParameters={}){
       float grazing=clamp(1.-abs(dot(normal,normalize(vViewPosition))),0.,1.);
       float nap=grazing*grazing*(.34+.66*smoothstep(-.6,.68,incidence));
       vec3 fibreColor=sqrt(max(diffuseColor.rgb,vec3(0.)));
-      outgoingLight+=fibreColor*(vec3(.56,.51,.31)*nap+.055);
+      float wrap=smoothstep(-.56,.54,incidence);
+      float transmitted=pow(max(0.,dot(-lightDir,normalize(vViewPosition))),3.);
+      outgoingLight+=fibreColor*(vec3(.48,.47,.28)*nap+.035+.055*wrap);
+      outgoingLight+=vec3(1.,.87,.39)*fibreColor*transmitted*(.08+.34*grazing);
       outgoingLight+=diffuseColor.rgb*vec3(.49,.45,.24)*max(0.,-incidence);
       #include <opaque_fragment>`);
   };

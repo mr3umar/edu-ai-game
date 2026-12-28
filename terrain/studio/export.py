@@ -15,7 +15,7 @@ src=src[:src.index("  if(new URLSearchParams(location.search).has('bake')")]+"""
   }
   const items=[];
   scene.traverse(obj=>{
-    if(!(obj instanceof T.Mesh)||obj===turf||!obj.material.isMeshStandardMaterial)return;
+    if(!(obj instanceof T.Mesh)||obj===turf||obj.userData.fibres||!obj.material.isMeshStandardMaterial)return;
     const g=obj.geometry,m=obj.material;
     const count=obj.isInstancedMesh?obj.count:1;
     items.push({ground:obj===ground,count,mat:m.color.toArray(),emit:m.emissive.toArray().map(v=>v*m.emissiveIntensity),
@@ -34,7 +34,7 @@ start();
 """
 out=Path('../studio-data')
 out.mkdir(exist_ok=True)
-subprocess.run(['../node_modules/.bin/esbuild','--bundle','--loader=ts','--loader:.gz=binary','--outfile=../../studio-data/model.js'],input=src.encode(),cwd='terrain',check=True)
+subprocess.run(['../node_modules/.bin/esbuild','--bundle','--loader=ts','--loader:.png=binary','--loader:.gz=binary','--outfile=../../studio-data/model.js'],input=src.encode(),cwd='terrain',check=True)
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page()

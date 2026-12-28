@@ -1,8 +1,9 @@
+import {cedarSheet} from './wood-grain';
 import {relief} from './daylight';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-const start=new T.Vector2(-3.14,-1.84), end=new T.Vector2(1.36,-4.06);
+const start=new T.Vector2(-2.88,-1.45), end=new T.Vector2(1.36,-4.06);
 export const bridgeEnds=new T.Vector4(start.x,start.y,end.x,end.y);
 const length=start.distanceTo(end), axis=end.clone().sub(start).normalize();
 const along=(x:number,z:number)=>(x-start.x)*axis.x+(z-start.y)*axis.y;
@@ -40,15 +41,17 @@ export function addBridge(scene:T.Scene,grain:T.Texture){
   bridge.rotation.y=-Math.atan2(axis.y,axis.x);
   scene.add(bridge);
   function wood(color:string){
-    const material=new T.MeshStandardMaterial({color,roughness:.39,normalMap:relief('wood'),normalScale:new T.Vector2(.32,.32)});
+    const material=new T.MeshStandardMaterial({color,roughness:.47,normalMap:relief('wood'),normalScale:new T.Vector2(.32,.32)});
     material.onBeforeCompile=shader=>{
+      shader.uniforms.plankMap={value:cedarSheet()};
       shader.vertexShader='varying vec3 timber;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n timber=position;');
-      shader.fragmentShader='varying vec3 timber;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      shader.fragmentShader='uniform sampler2D plankMap; varying vec3 timber;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
         #include <color_fragment>
         float u=timber.x+.012*timber.z+.008*sin(timber.y*15.+timber.x*4.+timber.z*5.)+.003*sin(timber.y*26.+timber.z*8.);
-        float grain=sin(381.*u+sin(89.*u)*3.)*.047+sin(125.*u)*.043;
-        float pores=fract(sin(dot(floor(timber*480.),vec3(18.1,65.1,7.13)))*41721.);
-        diffuseColor.rgb*=.977+grain+.045*pores;`);
+        vec3 cut=texture2D(plankMap,vec2(u+timber.y*.29,timber.z*.52+timber.y*.17)).rgb;
+        diffuseColor.rgb*=cut*1.096;`).replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor+=.58*(.91-cut.g);`);
     };
     return material;
   }
@@ -71,6 +74,8 @@ export function addBridge(scene:T.Scene,grain:T.Texture){
     mesh(plank,boards[(i*7+Math.floor(i/3))%4],x,height(x)-.069,0).rotation.z=slope(x);
   }
   for(let i=0;i<2;i++){
+    // Continue the deck over the angled seam with the library path.
+    mesh(new RoundedBoxGeometry(.36,.10,1.60+i*.06,4,.045),maple,-.17-i*.34,.313,0);
     mesh(new RoundedBoxGeometry(.36,.105,1.6-i*.12,4,.05),maple,length+.17+i*.34,.513,0);
   }
   const cap=new T.SphereGeometry(.076,20,12);

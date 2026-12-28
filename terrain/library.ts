@@ -4,7 +4,7 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {woodFinish,relief} from './daylight';
 
-const yaw=.57, x=-5.46, z=-1.64;
+const yaw=.57, x=-6.32, z=-1.94;
 export function inLibrary(px:number,pz:number){
   const u=(px-x)*Math.cos(yaw)-(pz-z)*Math.sin(yaw);
   const v=(px-x)*Math.sin(yaw)+(pz-z)*Math.cos(yaw);

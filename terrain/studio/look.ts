@@ -22,43 +22,71 @@ vec3 studioLayer(vec2 p,float i){
   vec3 rgb=texture2D(studioAtlas,uv).rgb;
   return 1.5*rgb*rgb;
 }
-vec3 studioBounce(vec3 point,vec3 n){
+vec4 studioBounce(vec3 point,vec3 n){
   vec3 q=point+n*.115;
   vec2 p=vec2(q.x,-q.z)/16.+.5;
   float h=clamp((q.y+.4)*5.-.5,0.,31.);
   vec3 low=studioLayer(p,floor(h)),high=studioLayer(p,ceil(h));
   vec3 bounce=mix(low,high,fract(h));
   vec2 uv=vec2(point.x,-point.z)/26.+.5;
-  vec3 ground=texture2D(studioAtlas,uv*vec2(1.,2./3.)).rgb;
+  vec4 ground=texture2D(studioAtlas,clamp(uv,.001,.999)*vec2(1.,2./3.));
   float turf=(1.-smoothstep(.48,.95,point.y))*smoothstep(.32,.9,n.y);
-  return mix(bounce*(.85-.32*n.y),1.5*ground*ground,turf);
+  float facingFloor=smoothstep(-.6,.94,-n.y);
+  vec3 reflected=bounce*mix(vec3(.61,.65,.73),vec3(1.32,1.11,.93),facingFloor);
+  float visibility=clamp((ground.a-.35)/.65,0.,1.);
+  return vec4(mix(reflected,1.5*ground.rgb*ground.rgb,turf),mix(1.,visibility,turf));
 }`;
 
 export function studioLighting(key:T.DirectionalLight,fill:T.DirectionalLight,scene:T.Scene){
   key.color.set('#ffe6c5');
-  key.intensity=4.48;
+  key.intensity=4.22;
   key.shadow.radius=8.1;
-  key.shadow.intensity=.97;
+  key.shadow.intensity=.93;
   fill.color.set('#dce8ff');
-  fill.intensity=.68;
+  fill.intensity=.67;
   scene.environmentIntensity=.56;
 }
 
-// Luminance shoulder preserves peach and coral hues in bright sun.
+// Keep a linear response through the midtones and a continuous slope at
+// the knee. A rational shoulder retains detail in very bright reflections.
 export const printGrade=`
+vec3 studioShoulder(vec3 c){
+  vec3 excess=max(c-.52,vec3(0.));
+  return min(c,vec3(.52))+.48*excess/(.48+excess);
+}
 vec3 studioPrint(vec3 rgb,vec2 uv){
   vec3 c=max(rgb,vec3(0.));
   float y=dot(c,vec3(.213,.715,.072));
-  float low=1.-smoothstep(.035,.38,y);
-  c=mix(vec3(y),c,1.018);
-  // Separate nearby shade from pastel highlights.
-  c*=mix(.82,1.025,smoothstep(.04,.46,y));
-  c*=mix(vec3(1.065,1.035,1.02),vec3(1.02,1.035,1.15),low);
-  c+=vec3(.0045,.005,.009)*low;
-  c*=1.075-.09*smoothstep(.08,.48,dot(uv-.5,uv-.5));
+  float low=1.-smoothstep(.025,.34,y);
+  // Add midtone contrast below the shoulder without crushing dark detail.
+  float contrast=mix(.81,1.035,smoothstep(.018,.43,y));
+  float chroma=(max(max(c.r,c.g),c.b)-min(min(c.r,c.g),c.b))/max(y,.01);
+  float vibrance=.078*(1.-smoothstep(.48,1.42,chroma));
+  c=max(vec3(0.),mix(vec3(y),c,1.+vibrance))*contrast;
+  c*=mix(vec3(1.043,1.019,.992),vec3(.945,.968,1.04),low);
+  c+=vec3(.002,.0025,.004)*low;
+  c*=1.067-.078*smoothstep(.08,.48,dot(uv-.5,uv-.5));
   float hi=max(max(c.r,c.g),c.b);
-  float roll=.56+.44*(1.-exp(-max(hi-.56,0.)/.48));
-  vec3 film=c*min(1.,roll/max(hi,.001));
-  vec3 soft=min(c,vec3(.56))+.44*(1.-exp(-max(c-.56,vec3(0.))/.48));
-  return mix(film,soft,.69);
+  vec3 preserve=c*(studioShoulder(vec3(hi)).r/max(hi,.0001));
+  return mix(preserve,studioShoulder(c),.75);
 }`;
+
+// The explorer bypasses the landscape pass. Apply the curve before sRGB
+// conversion, once per shared material, without grading the shadow proxy.
+export function gradeExplorer(root:T.Object3D){
+  const seen=new Set<T.Material>();
+  root.traverse(obj=>{
+    if(!(obj instanceof T.Mesh) || !obj.material.isMeshStandardMaterial || seen.has(obj.material))return;
+    const mat:T.MeshStandardMaterial=obj.material;
+    seen.add(mat);
+    const compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+    mat.customProgramCacheKey=()=>key+'-explorer';
+    mat.onBeforeCompile=(shader,renderer)=>{
+      compile.call(mat,shader,renderer);
+      // illuminate() binds the shared studio switch.
+      shader.fragmentShader=printGrade+'\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        if(studio)outgoingLight=studioPrint(outgoingLight,vec2(.5));
+        #include <opaque_fragment>`);
+    };
+  });
+}

@@ -1,12 +1,12 @@
-import {gust,addPollinators} from './pollinators';
+import {gust,addPollinators,type SunField} from './pollinators';
 import {shadeFronds} from './studio/surfaces';
 import * as T from 'three';
 import {leafGeometry,texturedLeaf} from './garden';
 
 // Keep the moving details in the depth-tested foreground pass. The large
 // forest, its shadows and its reflection can stay cached between camera moves.
-export function addBreeze(scene:T.Scene,land:T.Scene,lift:(x:number,z:number)=>number,flowers:T.Vector3[]){
-  const pollinate=addPollinators(scene,flowers);
+export function addBreeze(scene:T.Scene,land:T.Scene,lift:(x:number,z:number)=>number,flowers:T.Vector3[],sun:SunField){
+  const pollinate=addPollinators(scene,flowers,sun);
   const leaf=leafGeometry();
   const colors=[];
   for(let i=0;i<leaf.attributes.position.count;i++){
@@ -19,7 +19,7 @@ export function addBreeze(scene:T.Scene,land:T.Scene,lift:(x:number,z:number)=>n
   }),30);
   shadeFronds(leaves.material);
   const dummy=new T.Object3D();
-  const fans=[[-4.53,2.53,.77],[-1.64,2.13,.72],[-2.03,.35,.43],[1.78,-2.92,.48],[2.17,-1.53,.41]];
+  const fans=[[-5.42,2.53,.77],[-1.64,2.13,.72],[-2.03,.35,.43],[1.78,-2.92,.48],[2.17,-1.53,.41]];
   const roots=fans.map(([x,z])=>new T.Vector3(x,lift(x,z)-.02,z));
   for(let i=0;i<30;i++)leaves.setColorAt(i,new T.Color(['#98c666','#73ae64','#c2d757'][i%3]));
   scene.add(leaves);

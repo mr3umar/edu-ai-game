@@ -1,3 +1,4 @@
+import {crown} from './crown';
 import {addHouse} from "./treehouse";
 import {sunlight} from './daylight';
 import * as T from 'three';
@@ -237,7 +238,7 @@ export function blossomTrees(scene:T.Scene,lift:(x:number,z:number)=>number){
   }
   libraryTree();
 
-  tree(4.14,-1.30,1.86,-.84,false);
+  tree(5.32,-1.10,1.77,-.84,false);
   function greatTree(){
     const root=addHouse(scene);
     const wood=[
@@ -292,7 +293,7 @@ export function blossomTrees(scene:T.Scene,lift:(x:number,z:number)=>number){
         const y=pos.getY(k),f=.97+.037*Math.sin(k*731+j*23);
         const c=new T.Color(j%3?'#9ebc40':'#7ea142').multiplyScalar((.62+.34*y)*f**6);
         colors.push(c.r,c.g,c.b);
-        pos.setXYZ(k,x+pos.getX(k)*r*1.25*f,lift(root.position.x+.882*x-.471*z,root.position.z+.471*x+.882*z)-root.position.y+.045+y*r*f,z+pos.getZ(k)*r*f);
+        pos.setXYZ(k,x+pos.getX(k)*r*1.25*f,lift(root.position.x+Math.cos(root.rotation.y)*x+Math.sin(root.rotation.y)*z,root.position.z-Math.sin(root.rotation.y)*x+Math.cos(root.rotation.y)*z)-root.position.y+.045+y*r*f,z+pos.getZ(k)*r*f);
       }
       g.setAttribute('color',new T.Float32BufferAttribute(colors,3));pads.push(g);
     }
@@ -313,18 +314,7 @@ export function blossomTrees(scene:T.Scene,lift:(x:number,z:number)=>number){
       // The upper end of the moving suspension wire sits inside the branch.
       lamp.scale.y=(top-y)/.22;
     }
-    const palette=['#b6d773','#91c888','#67b591','#cce18a','#d3b2de','#bda1df','#edd0df'];
-    // Keep the eaves high over the windows and sweep the outer leaves down.
-    for(const [x,y,z,r] of [[-2.02,4.02,-.14,1.94],[1.99,4.09,-.27,2.03],[-.32,4.52,-.32,2.91],[.39,4.83,-.48,2.45]]){
-      for(let j=0;j<10;j++){
-        const a=tau*j/10+x*.33;
-        const len=r*(1+.085*Math.sin(4.3*j));
-        const front=Math.cos(a)>.5;
-        const tint=front&&y<4.6&&(j%2||x<0&&j===0)?4+j%3:(j+2)%4;
-        leaf(root,x,y,z,a,front?-.21:Math.cos(a)>.05?-.12:.065*Math.cos(j),len,len*.76,palette[tint],0);
-      }
-      for(let j=0;j<8;j++)leaf(root,x,y+.04,z,tau*j/8+.22,-.17,r*.89,r*.75,palette[j%4],1);
-    }
+    crown(root);
   }
   greatTree();
   tree(-5.21,-5.43,1.04,-.1,false);

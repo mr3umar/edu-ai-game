@@ -13,6 +13,8 @@ python terrain/studio/pack.py
 ./node_modules/.bin/vite build --config terrain/vite.config.mjs
 ```
 
-Intermediate files go in ../studio-data. Only bounce.png ships with the viewer. It stores linear RGB encoded with a square root and a scale of 1.5. Leave color management off when sampling. The first 640 rows cover the terrain in X and negative Z. The remaining rows hold 32 downward-facing irradiance slices at 20 cm spacing. Objects sample adjacent slices in world space to approximate reflected light without unique UVs for each instance. This provides diffuse color spill, not individual per-object lightmaps.
+Intermediate files go in ../studio-data. Only bounce.png ships with the viewer. It stores linear RGB encoded with a square root and a scale of 1.5. Leave color management off when sampling. The first 640 rows cover the terrain in X and negative Z. The remaining rows hold 32 downward-facing irradiance slices at 20 cm spacing. Objects sample adjacent slices in world space to approximate reflected light without unique UVs for each instance. The shader weights this diffuse color spill by surface orientation, giving downward-facing surfaces warmer light from the ground.
 
-The bake excludes the moving explorer, animated water and grass blades. It simplifies meshes and uses representative albedos for instanced surfaces. Keep the sun direction in bake.py in sync with daylight.ts. The original cove probe volume still supplies occlusion.
+The terrain also stores ambient visibility in alpha. Cycles traces 62 cm around each receiver and the packer encodes visibility as 0.35 + 0.65 × visibility. The runtime uses it to shade indirect light near the ground. Preserve alpha and leave premultiplication off. To refresh only visibility, append `-- --ao-only` to the Blender command, then pack and rebuild.
+
+The bake excludes the moving explorer, animated water, grass blades and individual moss fibers. It simplifies meshes and uses representative albedos for instanced surfaces. Keep the sun direction in bake.py in sync with daylight.ts. The original cove probe volume still supplies occlusion.

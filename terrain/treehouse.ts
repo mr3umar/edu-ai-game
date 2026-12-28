@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cedar, cutBoard } from './cedar';
 
 const {sin,cos,PI}=Math;
-const origin=new T.Vector3(2.44,.574,-5.94), yaw=-.49;
+const origin=new T.Vector3(3.10,.574,-6.81), yaw=-.36;
 const rise=2.08, steps=16, run=1.16+.8*PI;
 const deckY=origin.y+rise;
 const world=(v:T.Vector3)=>v.applyAxisAngle(new T.Vector3(0,1,0),yaw).add(origin);
@@ -16,7 +16,7 @@ function stair(i:number,offset=0){
 }
 export const balconyHeight=deckY;
 export function climb(){
-  return [...Array.from({length:steps+1},(_,i)=>stair(i)),new T.Vector3(1.18,rise,.4),
+  return [new T.Vector3(-.24,0,2.14),new T.Vector3(-.04,0,1.9),...Array.from({length:steps+1},(_,i)=>stair(i)),new T.Vector3(1.18,rise,.4),
     new T.Vector3(.82,rise,.7),new T.Vector3(.43,rise,.94),new T.Vector3(.02,rise,1)].map(world);
 }
 export function addHouse(scene:T.Scene){
@@ -41,6 +41,11 @@ export function addHouse(scene:T.Scene){
   }
   function bead(mat:T.Material,p:T.Vector3,r:number){
     put(mat,new T.SphereGeometry(r,14,10),p);
+  }
+  // A level landing branches off the trail before the first riser.
+  for(let i=0;i<4;i++){
+    put(i%2?maple:honey,new RoundedBoxGeometry(.216,.13,1.18,4,.025),
+      new T.Vector3(.23-i*.216,-.065,1.80));
   }
   for(let i=1;i<=steps;i++){
     const p=stair(i-.5);p.y=rise*i/steps-.075;

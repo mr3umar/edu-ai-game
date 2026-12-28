@@ -1,3 +1,4 @@
+import {cedarSheet} from './wood-grain';
 import * as T from 'three';
 
 // Cross-light the bridge from the right, clearing the crown at its far end.
@@ -87,8 +88,8 @@ export function woodFinish(color:string,kind:'timber'|'bark'){
   const grain=relief('wood');
   const material=new T.MeshPhysicalMaterial({
     color,side:T.DoubleSide,metalness:0,ior:1.5,
-    roughness:bark?.46:.35,envMapIntensity:bark?1.18:1.35,
-    clearcoat:bark?.27:.58,clearcoatRoughness:bark?.39:.26,
+    roughness:bark?.58:.43,envMapIntensity:bark?1.18:1.35,
+    clearcoat:bark?.14:.33,clearcoatRoughness:bark?.48:.34,
     normalMap:grain,normalScale:new T.Vector2(bark?.39:.22,.18),
     clearcoatNormalMap:grain,clearcoatNormalScale:new T.Vector2(.095,.05)
   });
@@ -98,23 +99,24 @@ export function woodFinish(color:string,kind:'timber'|'bark'){
     shader.vertexShader='varying vec3 fibrePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       fibrePoint=${coord};`);
+    shader.uniforms.timberMap={value:cedarSheet()};
     const fibre=bark?`
-      float thread=q.x*113.09734+1.7*sin(q.y*4.+sin(q.x*18.84956))+sin(q.y*8.); `:`
+      vec2 cut=vec2(q.x*2.,q.y*.93+.04*sin(q.x*6.283185));`:`
       float radius=length(q.xy-vec2(0.,.96));
       float growth=mix(q.y+.19*q.z,radius+.26*q.z,smoothstep(1.21,1.38,radius));
-      float thread=growth*146.+sin(q.x*6.+q.y*3.)+1.4*sin(q.z*5.+q.x*2.);`;
-    shader.fragmentShader='varying vec3 fibrePoint;\n'+shader.fragmentShader
+      vec2 cut=vec2(growth*.86,q.x*.38+.19*q.z);`;
+    shader.fragmentShader='uniform sampler2D timberMap; varying vec3 fibrePoint;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         #include <color_fragment>
         vec3 q=fibrePoint;
         ${fibre}
-        float visibility=1.-smoothstep(1.,3.15,fwidth(thread));
-        float grainWave=visibility*(.74*sin(thread)+.26*sin(thread*2.));
-        diffuseColor.rgb*=1.+.084*grainWave+.037*sin(thread/3.);
+        vec3 fibres=texture2D(timberMap,cut).rgb;
+        float ring=texture2D(timberMap,cut*vec2(.38,.63)+.32).g;
+        diffuseColor.rgb*=fibres*1.095*(.29+.78*ring);
       `)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor-=.068*grainWave;
+        roughnessFactor+=.51*(.91-fibres.g);
       `);
   };
   return material;

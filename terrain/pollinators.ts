@@ -1,3 +1,4 @@
+import {studio} from './studio/look';
 import * as T from 'three';
 
 export function gust(t:number,x:number,z:number){
@@ -37,7 +38,8 @@ function wing(color:string,tip:string){
   return new T.Mesh(geo,new T.MeshStandardMaterial({map,alphaTest:.42,side:T.DoubleSide,roughness:.77,emissive:color,emissiveIntensity:.12}));
 }
 
-export function addPollinators(scene:T.Scene,flowers:T.Vector3[]){
+export type SunField={sunMatrix:{value:T.Matrix4},sunDepth:{value:T.DepthTexture|null}};
+export function addPollinators(scene:T.Scene,flowers:T.Vector3[],sun:SunField){
   const palette=[['#76dbf2','#2483ca'],['#ffbe53','#fb6549'],['#d6a6ff','#9267e7']];
   const ink=new T.MeshStandardMaterial({color:'#40293d'});
   const insects=palette.map(([color,edge],i)=>{
@@ -46,7 +48,7 @@ export function addPollinators(scene:T.Scene,flowers:T.Vector3[]){
     const body=new T.Mesh(new T.SphereGeometry(1,12,8),ink);
     body.scale.set(.008,.008,.044);
     root.add(body,right,left);scene.add(root);
-    const [x,z]=[[-4.34,1.35],[-1.94,.5],[2.6,-2.15]][i];
+    const [x,z]=[[-5.13,1.35],[-1.94,.5],[2.6,-2.15]][i];
     const nearby=flowers.slice().sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z));
     const perch=nearby[0].clone();perch.y+=.028;
     const sign=i===0?1:-1;
@@ -60,12 +62,19 @@ export function addPollinators(scene:T.Scene,flowers:T.Vector3[]){
   dust.setAttribute('position',points);
   const motes=new T.Points(dust,new T.ShaderMaterial({
     transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    uniforms:{...sun,studio},
     vertexShader:`varying float shine;
+      uniform highp sampler2DShadow sunDepth;
+      uniform mat4 sunMatrix;
+      uniform bool studio;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         gl_Position=projectionMatrix*p;
         gl_PointSize=clamp(12./max(.6,-p.z),1.,5.);
-        shine=(.26+.23*sin(position.y*9.+position.x*7.))*smoothstep(.65,2.,-p.z)*(1.-smoothstep(5.,11.,-p.z));
+        vec3 uvz=(sunMatrix*vec4(position,1.)).xyz;
+        float lit=texture(sunDepth,clamp(uvz,vec3(.001),vec3(.999)));
+        if(studio)gl_PointSize*=1.+.53*lit;
+        shine=(studio?.09+1.23*lit:1.)*(.26+.23*sin(position.y*9.+position.x*7.))*smoothstep(.65,2.,-p.z)*(1.-smoothstep(5.,11.,-p.z));
       }`,
     fragmentShader:`varying float shine;
       void main(){gl_FragColor=vec4(1.,.88,.51,shine*(1.-smoothstep(.06,.5,length(gl_PointCoord-.5))));}`
@@ -104,8 +113,21 @@ export function windTips(scene:T.Scene,ground:(x:number,z:number)=>number){
     p.setXYZ(i,p.getX(i)*.008*(1-t*t),t*.08,t*t*.019);
   }
   const tips=new T.InstancedMesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide}),1400);
+  tips.material.onBeforeCompile=shader=>{
+    shader.uniforms.studio=studio;
+    shader.vertexShader='varying float bladeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      bladeHeight=uv.y;`);
+    shader.fragmentShader='uniform bool studio; varying float bladeHeight;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      if(studio){
+        vec3 root=vec3(.123,.182,.031);
+        vec3 tip=min(outgoingLight,vec3(.329,.443,.085));
+        outgoingLight=mix(root,tip,smoothstep(.0,1.,bladeHeight)*.79);
+      }
+      #include <opaque_fragment>`);
+  };
   const tuft=new T.Object3D(),tint=new T.Color();
-  const roots=[[-4.41,1.22],[-1.81,1.24],[-4.54,.14],[-2.12,.24],[2.45,-2.02],[3.45,-3.34],[-4.7,2.13]];
+  const roots=[[-5.35,1.22],[-1.81,1.24],[-5.56,.14],[-2.12,.24],[2.45,-2.02],[3.75,-1.07],[-5.4,2.13]];
   const samples=Array.from({length:tips.count},(_,i)=>{
     const [cx,cz]=roots[i%roots.length],a=i*2.39996,r=.29*Math.sqrt((i*.4142)%1);
     const x=cx+.71*r*Math.cos(a),z=cz+r*Math.sin(a);

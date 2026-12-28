@@ -33,7 +33,7 @@ function filter(){
         texture(shadowMap,distant-vec3(h2,0.))+
         texture(shadowMap,distant+vec3(h2.x,-h2.y,0.))+
         texture(shadowMap,distant+vec3(-h2.x,h2.y,0.)));
-      stepUV=texel*(.83+1.8*farShade+2.3*high);
+      stepUV=texel*(.83+2.05*farShade+2.85*high);
     }
     const float weights[5]=float[5](.075,.245,.36,.245,.075);
     shadow=0.;

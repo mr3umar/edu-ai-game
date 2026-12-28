@@ -1,5 +1,5 @@
 """blender -b -t 2 --python-exit-code 1 -P terrain/studio/bake.py"""
-import bpy, numpy as np, json, time
+import sys, bpy, numpy as np, json, time
 from pathlib import Path
 base=Path('../studio-data')
 raw=(base/'mesh.bin').read_bytes()
@@ -17,7 +17,7 @@ assert offset==len(raw)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
 scene.render.engine='CYCLES'
-scene.cycles.samples=12
+scene.cycles.samples=20
 scene.cycles.max_bounces=4
 scene.cycles.diffuse_bounces=3
 scene.cycles.use_denoising=False
@@ -113,8 +113,26 @@ mat.node_tree.nodes.active=node
 bpy.context.view_layer.objects.active=target
 target.select_set(True)
 print('Baking',flush=True)
-bpy.ops.object.bake(type='DIFFUSE',pass_filter={'INDIRECT'},margin=0)
-pixels=np.empty(width*height*4,dtype='f')
-image.pixels.foreach_get(pixels)
-np.save(base/'atlas.npy',pixels.reshape(height,width,4)[:,:,:3])
-print('Levels',np.percentile(pixels.reshape(-1,4)[:,:3],[10,50,90,99,100]),flush=True)
+if '--ao-only' not in sys.argv:
+ bpy.ops.object.bake(type='DIFFUSE',pass_filter={'INDIRECT'},margin=0)
+ pixels=np.empty(width*height*4,dtype='f')
+ image.pixels.foreach_get(pixels)
+ np.save(base/'atlas.npy',pixels.reshape(height,width,4)[:,:,:3])
+ print('Levels',np.percentile(pixels.reshape(-1,4)[:,:3],[10,50,90,99,100]),flush=True)
+
+# Bake local visibility separately so a large canopy doesn't blacken the path.
+nodes=mat.node_tree.nodes
+links=mat.node_tree.links
+ao=nodes.new('ShaderNodeAmbientOcclusion')
+ao.inputs['Distance'].default_value=.62
+ao.samples=4
+emit=nodes.new('ShaderNodeEmission')
+links.new(ao.outputs['AO'],emit.inputs['Color'])
+links.new(emit.outputs[0],nodes.get('Material Output').inputs['Surface'])
+nodes.active=node
+scene.cycles.samples=6
+bpy.ops.object.bake(type='EMIT',margin=0)
+image.pixels.foreach_get(pixels:=np.empty(width*height*4,dtype='f'))
+visibility=pixels.reshape(height,width,4)[:width,:,0]
+np.save(base/'visibility.npy',visibility)
+print('Visibility',np.percentile(visibility,[0,10,50,90,100]),flush=True)
