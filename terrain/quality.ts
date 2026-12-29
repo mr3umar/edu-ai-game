@@ -27,6 +27,23 @@ export class FrameBudget {
   }
   ratio(width:number,height:number,dpr:number,touch:boolean){
     const limit=Math.sqrt((touch?950000:2300000)/(width*height));
-    return Math.min(dpr,touch?1.45:1.55,limit)*[1,.84,.7][this.level];
+    // Spend spare pixels on edges at 1x DPR. Avoid upscaling a low-res
+    // canvas when native resolution fits the current device budget.
+    const preferred=Math.max(dpr,touch?1:1.25);
+    const scaled=Math.min(preferred,touch?1.45:1.55)*[1,.84,.7][this.level];
+    return Math.min(Math.max(1,scaled),limit*[1,.92,.8][this.level]);
   }
+}
+
+// The landscape is drawn offscreen. Canvas antialiasing only covers the
+// later composite, so resolve coverage on the HDR and depth attachments.
+export function landscapeSamples(context:WebGLRenderingContext|WebGL2RenderingContext,touch:boolean){
+  if(!('getInternalformatParameter' in context))return 0;
+  const supported=(format:number):Int32Array=>
+    context.getInternalformatParameter(context.RENDERBUFFER,format,context.SAMPLES)??new Int32Array();
+  const color=supported(context.RGBA16F),depth=supported(context.DEPTH_COMPONENT24);
+  for(const n of touch?[2,4]:[4,2]){
+    if(color.includes(n)&&depth.includes(n))return n;
+  }
+  return 0;
 }

@@ -1,4 +1,5 @@
-import {readingVisit} from './visit';
+import {addCurls,sleeve,tailored} from './explorer-detail';
+import {activityVisit} from './visit';
 import {footpaths} from './footpaths';
 import {climb} from "./treehouse";
 import {relief} from './daylight';
@@ -15,7 +16,8 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   const materials=new Map<string,T.MeshStandardMaterial>();
   function shape(parent:T.Object3D,color:string,geo:T.BufferGeometry,x:number,y:number,z:number){
     if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({
-      color,roughness:.68,normalMap:relief('cloth'),normalScale:new T.Vector2(.28,.28)
+      color,roughness:color===gold?.36:.68,metalness:color===gold?.3:0,
+      normalMap:color===skin||color===gold?null:relief('cloth'),normalScale:new T.Vector2(.11,.11)
     }));
     const obj=new T.Mesh(geo,materials.get(color)); parent.add(obj);obj.position.set(x,y,z);return obj;
   }
@@ -33,48 +35,54 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   round(head,skin,0,0,-.014,.146,.148,.14);
   round(head,skin,0,-.035,-.15,.021,.016,.019);
   cord(head,'#652e27',.004,[[-.028,-.061,-.139],[0,-.071,-.136],[.028,-.061,-.139]]);
-  round(head,'#321f22',0,.069,.021,.174,.148,.168);
-  // Stagger the curl rings and leave a higher hairline above the eyes.
-  const coil=new T.SphereGeometry(1,28,18);
-  const strands=coil.attributes.position;
-  for(let i=0;i<strands.count;i++){
-    const x=strands.getX(i),y=strands.getY(i),z=strands.getZ(i);
-    const twist=7*Math.atan2(z,x)+5*y;
-    const r=1+.12*Math.cos(twist)+.044*Math.cos(twist*2.0);
-    strands.setXYZ(i,x*r+.14*Math.sin(y*4),y,z*r);
-  }
-  coil.computeVertexNormals();
-  const curls=new T.InstancedMesh(coil,new T.MeshPhysicalMaterial({roughness:.5,sheen:.5,sheenColor:0xb67448,normalMap:relief('hair'),normalScale:new T.Vector2(.54,.54)}),120);
-  const local=new T.Object3D();
-  let count=0;
-  for(let row=0;row<6;row++){
-    const n=[16,21,20,17,12,5][row];
-    for(let j=0;j<n;j++){
-      const a=j*2*Math.PI/n+row*1.73;
-      const t=row*.31-.12;
-      const size=.035+.013*(.5+.5*Math.sin(j*31+row*13));
-      local.position.set(.161*Math.sin(a)*Math.cos(t),.045+.15*Math.sin(t)-.09*Math.cos(a)*Math.max(0,1-row*.32),.016+.16*Math.cos(a)*Math.cos(t));
-      local.scale.set(size,size*1.14,size);
-      local.rotation.set(a*.31,t+j,.69*Math.sin(j)); local.updateMatrix();
-      curls.setMatrixAt(count,local.matrix);
-      curls.setColorAt(count++,new T.Color(['#4b3025','#342125','#563128','#472725'][(j+row)%4]));
-    }
-  }
-  curls.count=count; head.add(curls);
+  round(head,'#321f22',0,.069,.021,.162,.136,.151);
+  addCurls(head);
+  const sleeveShape=sleeve();
   round(body,skin,0,.68,0,.067,.087,.066);
-  box(body,coat,0,.515,0,.31,.332,.224,.087);
-  round(body,trim,0,.651,.025,.179,.072,.141);
-  round(body,coat,0,.669,.032,.166,.053,.13);
-  box(body,trim,0,.37,0,.303,.035,.213,.017);
-  box(body,gold,0,.50,-.112,.009,.25,.007,.003);
+  shape(body,coat,tailored([
+    [.352,0,0],[.357,.142,.104],[.378,.161,.122],[.414,.157,.12],
+    [.474,.14,.107],[.551,.143,.111],[.594,.146,.109],[.632,.125,.091],[.655,0,0]
+  ],.89,(x,y,z)=>.004*Math.sin(37*x+14*z)*Math.exp(-(((y-.395)/.05)**2))),0,0,0).material.userData.coat=true;
+  round(body,trim,0,.649,.026,.161,.068,.15);
+  round(body,coat,0,.659,.028,.167,.068,.158);
+  const collar=Array.from({length:17},(_,i)=>{
+    const a=i*Math.PI/8;
+    return [.144*Math.sin(a),.667-.035*Math.cos(a),.025+.127*Math.cos(a)];
+  });
+  cord(body,'#ff922f',.034,collar);
+  cord(body,'#e66620',.003,collar.map(([x,y,z])=>[x*1.18,y-.008,.025+(z-.025)*1.21]));
+  shape(body,trim,tailored([[.348,0,0],[.35,.139,.105],[.36,.159,.121],[.372,.161,.122],[.379,.155,.118]],.89),0,0,0);
+  cord(body,gold,.004,[[0,.351,-.106],[0,.382,-.123],[0,.413,-.121],[0,.474,-.108],[0,.551,-.112],[0,.61,-.108]]);
+  round(body,gold,0,.573,-.116,.008,.015,.004);
   const pack=group(body,0,.53,.149);
-  pack.scale.set(.94,.92,1);
+  pack.scale.set(.97,.92,1);
   cord(pack,'#c79451',.009,[[-.041,.12,0],[-.029,.154,0],[.029,.154,0],[.041,.12,0]]);
-  cord(pack,'#a1c397',.003,[[-.109,.075,.082],[-.106,.017,.082],[0,.001,.083],[.106,.017,.082],[.109,.075,.082]]);
-  box(pack,bag,0,0,0,.255,.273,.136,.052);
-  box(pack,'#619f7e',0,.059,.045,.252,.137,.074,.036);
-  box(pack,'#488b69',0,-.078,.055,.195,.068,.057,.02);
-  cord(pack,gold,.004,[[0,.023,.084],[0,.05,.085],[.007,.083,.084]]);
+  shape(pack,bag,tailored([
+    [-.139,0,0],[-.13,.082,.054],[-.11,.115,.068],[-.065,.127,.074],
+    [.015,.123,.072],[.083,.112,.066],[.12,.083,.05],[.138,0,0]
+  ],.8),0,0,0);
+  shape(pack,'#598f6d',tailored([
+    [-.118,0,0],[-.107,.077,.025],[-.079,.104,.035],[-.035,.104,.035],[.004,.082,.024],[.014,0,0]
+  ],.78),0,0,.061);
+  // A domed flap with a dipped lower edge and piping following the seam.
+  const flap=tailored([[-.021,0,0],[-.014,.08,.032],[.012,.113,.048],
+    [.053,.12,.057],[.094,.11,.048],[.126,.075,.033],[.14,0,0]],.83,
+    (x,y)=>1.8*x*x*(1-T.MathUtils.smoothstep(y,-.02,.125)));
+  shape(pack,'#315f50',flap,0,-.009,.047);
+  shape(pack,'#68a17a',flap,0,0,.05);
+  cord(pack,'#cfdb9e',.002,[[-.104,.066,.085],[-.096,.038,.085],[-.073,.015,.089],
+    [0,-.003,.094],[.073,.015,.089],[.096,.038,.085],[.104,.066,.085]]);
+  cord(pack,gold,.003,[[0,.018,.101],[0,.052,.108],[.008,.094,.099]]);
+  round(pack,gold,.006,.086,.102,.008,.019,.004).rotation.z=-.22;
+  const thigh=tailored([[-.206,0,0],[-.192,.05,.056],[-.162,.066,.07],
+    [-.095,.071,.081],[-.035,.076,.083],[.014,.066,.074],[.034,0,0]]);
+  const calf=tailored([[-.073,0,0],[-.065,.055,.06],[-.053,.068,.071],
+    [-.036,.066,.07],[-.027,.062,.066],[-.007,.068,.073],[.024,.061,.063],[.048,0,0]],1,
+    (x,y,z)=>.008*Math.sin(32*x+19*z+40*y));
+  const boot=tailored([[-.178,0,0,-.026],[-.17,.061,.093,-.026],[-.146,.062,.094,-.027],
+    [-.126,.059,.082,-.018],[-.111,.056,.063,-.002],[-.073,.057,.06],[-.066,0,0]],.89);
+  const sole=tailored([[-.195,0,0],[-.194,.053,.087],[-.187,.064,.098],[-.168,.065,.099],
+    [-.162,.057,.092],[-.16,0,0]],.83,(_,y,z)=>.012*T.MathUtils.smoothstep(-z,.058,.1));
   const eyes:T.Mesh[]=[];
   const limbs=[-1,1].map(side=>{
     const x=side*.054;
@@ -83,32 +91,43 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     eyes.push(round(head,'#fff8de',x-.003,-.005,-.152,.004,.005,.003));
     round(head,'#41241d',x,.024,-.138,.023,.006,.005).rotation.z=side*.09;
     const arm=group(body,side*.149,.596);
-    arm.rotation.z=.12*side;
-    round(arm,coat,0,-.091,0,.058,.14,.067);
-    round(arm,trim,0,-.208,0,.049,.027,.055);
+    arm.rotation.z=.15*side;
+    shape(arm,coat,sleeveShape,0,0,0);
+    round(arm,trim,0,-.208,-.012,.054,.025,.06);
+    round(arm,'#ff9e42',0,-.196,-.01,.055,.014,.061);
     round(arm,skin,0,-.244,-.004,.035,.038,.036);
     for(let j=0;j<4;j++)round(arm,skin,side*.005,-.27,-.027+j*.016,.016,.024+.004*Math.sin(j),.01);
-    cord(arm,gold,.003,[[side*.037,-.2,.025],[side*.049,-.181,.02],[side*.049,-.154,.008]]);
+    cord(arm,gold,.003,[[side*.022,-.194,.046],[side*.028,-.171,.055],[side*.02,-.139,.058]]);
     for(const k of [-1,1])
-      round(arm,gold,side*.048,-.17+.012*k,.019+k*.011,.007,.017,.006).rotation.x=k*.68;
+      round(arm,gold,side*(.025+.012*k),-.16+.005*k,.056-.006*k,.006,.016,.004).rotation.z=-side*k*.68;
     round(arm,skin,-side*.02,-.235,-.036,.017,.028,.016);
     const leg=group(body,side*.076,.368);
-    round(leg,linen,0,-.091,0,.071,.134,.078);
+    shape(leg,linen,thigh,0,0,0);
     const shin=group(leg,0,-.17);
-    round(shin,linen,0,-.045,0,.062,.093,.068);
-    box(shin,'#764169',0,-.124,-.02,.12,.112,.183,.045);
-    round(shin,'#ac658a',0,-.079,0,.067,.031,.068);
-    box(shin,'#713d28',0,-.176,-.022,.128,.039,.19,.017);
-    cord(shin,gold,.003,[[0,-.154,.071],[0,-.13,.072],[.009,-.107,.069]]);
-    for(const sign of [-1,1])round(shin,gold,.013*sign,-.127+.006*sign,.071,.006,.013,.004).rotation.z=-sign*.69;
-    cord(body,bag,.016,[[side*.104,.551,.14],[side*.123,.647,.056],[side*.12,.645,-.071],[side*.108,.56,-.106],[side*.14,.435,-.075]]);
-    box(pack,'#ba743d',side*.083,-.029,.084,.024,.088,.012,.005);
-    box(pack,gold,side*.083,-.028,.092,.033,.026,.009,.004);
-    box(pack,'#7a502a',side*.083,-.028,.098,.019,.012,.003,.001);
-    cord(pack,'#a0bf88',.0035,[[side*.104,.09,.053],[side*.117,.025,.063],[side*.117,-.081,.055],[side*.096,-.116,.051],[side*.043,-.129,.044]]);
-    cord(body,gold,.003,[[side*.064,.369,.107],[side*.105,.393,.105],[side*.126,.419,.091]]);
-    for(let j=0;j<3;j++)round(body,gold,side*(.086+.016*j),.385+.012*j,.111-j*.006,.007,.014,.004).rotation.z=.44*side;
-    round(pack,gold,side*.016,.063+side*.009,.084,.009,.023,.004).rotation.z=-side*.78;
+    shape(shin,linen,calf,0,0,0);
+    round(shin,'#e2b786',0,-.056,0,.069,.016,.073).rotation.z=.08*side;
+    shape(shin,'#814465',boot,0,0,0);
+    round(shin,'#ac658a',0,-.084,0,.062,.016,.065);
+    shape(shin,'#713d28',sole,0,0,-.026);
+    cord(shin,gold,.0025,[[0,-.155,.068],[0,-.128,.065],[.006,-.103,.06]]);
+    for(const sign of [-1,1])round(shin,gold,.011*sign,-.127+.005*sign,.064,.006,.012,.004).rotation.z=-sign*.69;
+    const strap=[[side*.102,.551,.14],[side*.116,.62,.088],[side*.115,.637,-.071],
+      [side*.099,.56,-.107],[side*.118,.46,-.094],[side*.154,.431,-.026],[side*.141,.433,.061],[side*.09,.445,.15]];
+    cord(body,bag,.019,strap);
+    cord(body,'#8eb78a',.002,strap.slice(0,5).map(([x,y,z])=>[x+side*.008,y,z-.016]));
+    box(body,'#285846',side*.112,.49,-.113,.047,.026,.026,.008).rotation.z=side*.2;
+    box(body,gold,side*.112,.49,-.128,.039,.008,.006,.003).rotation.z=side*.2;
+    const tab=group(pack,side*.069,-.034,.089);
+    tab.rotation.y=side*.22;
+    box(tab,'#99552e',0,0,0,.026,.11,.012,.006);
+    box(tab,'#d38b48',0,-.002,.004,.021,.105,.012,.006);
+    box(tab,gold,0,.005,.012,.037,.032,.009,.004);
+    box(tab,'#70422a',0,.005,.017,.023,.017,.003,.001);
+    box(tab,gold,0,.001,.019,.004,.016,.004,.002);
+    round(tab,gold,0,-.036,.01,.004,.004,.003);
+    cord(body,gold,.0025,[[side*.056,.369,.117],[side*.092,.39,.107],[side*.118,.421,.088]]);
+    for(let j=0;j<3;j++)round(body,gold,side*(.076+.016*j),.381+.012*j,.115-j*.009,.006,.014,.004).rotation.z=.44*side;
+    round(pack,gold,side*.017,.054+side*.004,.107,.009,.022,.004).rotation.z=-side*.78;
     return {side,arm,leg,shin};
   });
   // Use the same arch profile as the visible planks.
@@ -140,7 +159,9 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   function animate(phase:number,moving:boolean,direction:number,start=false){
     body.position.y=moving?.011*Math.sin(phase)**2:0;
     body.rotation.y=moving?.055*Math.sin(phase):0;
-    pack.rotation.z=moving?.04*Math.sin(phase):0;
+    pack.rotation.z=moving?.047*Math.sin(phase-.36):0;
+    pack.position.y=.53+(moving?.005*Math.sin(2*phase-.65):0);
+    pack.rotation.x=moving?.031*Math.cos(2*phase):0;
     for(const {side,arm,leg,shin} of limbs){
       const stride=moving?side*Math.sin(phase)*direction:(start?side*.52:0);
       const bend=moving?Math.max(0,side*Math.cos(phase))*.54:0;
@@ -194,7 +215,7 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
   }
   // Rejoin the normal route before taking the short branch into the library.
   const turnoff=route.getLengths(1000)[Math.round(5*1000/(route.points.length-1))];
-  const visit=readingVisit({
+  const visit=activityVisit({
     position:root.position,
     reach(dt){
       const remaining=turnoff-progress;
@@ -220,6 +241,11 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
       root.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*.23;
       root.position.copy(point);
       animate(0,false,1);
+      if(room==='workshop'){
+        body.rotation.x=-.045*bend;head.rotation.set(-.13*bend,0,0);
+        for(const {arm} of limbs)arm.rotation.x=.52*bend;
+        return;
+      }
       head.rotation.set((study?-.47:-.21)*bend,0,0);
       body.rotation.x=(study?-.115:-.055)*bend;
       for(const {arm,leg,shin} of limbs){
@@ -234,9 +260,11 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     const glance=Math.sin(t*.65)*(.5+.5*Math.sin(t*.93));
     body.scale.y=1+.008*breath;
     head.rotation.set(-.042+.038*Math.cos(.83*t),.26*glance,.037*Math.sin(1.22*t));
-    if(visit.phase==='seated'&&visit.room==='study'){
+    if(visit.phase==='active'&&visit.room==='study'){
       head.rotation.set(-.47+.017*breath,.072*Math.sin(1.38*t),.014*glance);
-    }else if(visit.phase==='seated'){
+    }else if(visit.isActive()&&visit.room==='workshop'){
+      head.rotation.set(-.13+.02*breath,.09*glance,0);
+    }else if(visit.phase==='active'){
       head.rotation.x-=.23;
       head.rotation.y=.28+.043*glance;
     }
@@ -244,12 +272,19 @@ export function createExplorer(scene:T.Scene,path:(z:number)=>number,lift:(x:num
     const blink=1-.95*Math.exp(-Math.pow(((t%5.37)-3.21)/.066,2));
     eyes.forEach((eye,i)=>eye.scale.y=(i%2?.005:.019)*blink);
   }
+  function goToWorkshop(){
+    progress=trails.workshopStart(root.position);manual=true;
+    root.rotation.y=-Math.PI/2;animate(0,false,1);
+  }
   function goToBalcony(){
     trails.reset();
     progress=distance;
     manual=false;
     pose(1,false);
   }
-  return {root,visit,goToBalcony,nearStudy:()=>distance-progress<.26,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
+  function updateSoles(points:T.Vector3[]){
+    limbs.forEach(({shin},i)=>shin.localToWorld(points[i].set(0,-.195,-.022)));
+  }
+  return {root,visit,updateSoles,goToWorkshop,goToBalcony,nearStudy:()=>distance-progress<.26,move,steer,idle,lookAhead:()=>ahead(.63),stop:()=>manual?animate(0,false,1):pose(facing,false),
     atEnd:()=>!manual&&progress===distance,atStart:()=>!manual&&progress===0};
 }

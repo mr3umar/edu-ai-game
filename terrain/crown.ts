@@ -1,3 +1,4 @@
+import {thinSurface} from './studio/transmission';
 import {lavenderLeaf} from './leaf/lavender';
 import * as T from 'three';
 import {sunlight} from './daylight';
@@ -43,6 +44,7 @@ function blade(arch:number,drop:number,twist:number){
 
 function crownMaterial(){
   const material=new T.MeshStandardMaterial({roughness:.57,vertexColors:true});
+  material.userData.studioHeight='detail*(.008*rib+.0035*vein-.002*groove-.003*crease)';
   material.onBeforeCompile=shader=>{
     shader.uniforms.crownSun={value:sunlight};
     shader.vertexShader='varying vec2 crownUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',
@@ -62,6 +64,9 @@ function crownMaterial(){
         float crease=1.-smoothstep(.01,.045+fwidth(u),abs(u-.055));
         diffuseColor.rgb*=1.-.29*crease*detail;
         diffuseColor.rgb+=vec3(.105,.091,.04)*detail*rib;
+      `).replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        if(studio)roughnessFactor+=.09-.13*detail*(rib+.7*vein)-.08*sheen;
       `).replace('#include <opaque_fragment>',`
         vec3 n=normalize(normal);
         float incident=dot(n,mat3(viewMatrix)*crownSun);
@@ -72,7 +77,7 @@ function crownMaterial(){
         outgoingLight+=vec3(.15,.12,.06)*smoothstep(.0,.8,incident)*rim;
         #include <opaque_fragment>`);
   };
-  return material;
+  return thinSurface(material,'(.21+.79*sheen+.23*t)*(1.-.52*rib)');
 }
 
 export function crown(root:T.Group){

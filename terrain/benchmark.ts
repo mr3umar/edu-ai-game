@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {velvet} from './velvet';
 import {blossom,pinna,satin} from './botanical';
+import {nearBridge} from './bridge';
 import {rootAt} from './grass-pile';
 import {mossNap} from './verge';
 
@@ -15,7 +16,7 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
   const green=velvet({color:'#88a63b'});
   function stem(points:T.Vector3[],radius:number){
     const line=new T.CatmullRomCurve3(points);
-    stems.push(new T.TubeGeometry(line,42,radius,10,false));
+    stems.push(new T.TubeGeometry(line,72,radius,18,false));
     return line;
   }
   function batch(shape:T.BufferGeometry,mat:T.Material,capacity:number){
@@ -38,7 +39,7 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
     const curve=stem([base,at(.14,.5),at(.48,.91),at(.79,1),at(.97,.88),at(1,.72),at(.94,.67),at(.91,.74)],.009);
     const width=new V(-dz,0,dx).normalize();
     for(let i=0;i<13;i++){
-      const f=i/12, t=.13+.695*f;
+      const f=i/12, t=.125+.69*f+.006*Math.sin(i*1.85);
       const along=curve.getTangentAt(t);
       const normal=width.clone().cross(along).normalize();
       for(const sign of [-1,1]){
@@ -47,14 +48,14 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
         const across=axis.clone().cross(normal).normalize();
         const q=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(across,axis,across.clone().cross(axis)));
         q.multiply(new T.Quaternion().setFromAxisAngle(up,.16*Math.sin(2*i+dx*7)*sign));
-        const scale=(.82+.24*Math.sin(f*3.6))*(1-.59*f**3);
-        leaflets.put(curve.getPointAt(t+.007*sign),new V(.068,.182,.171).multiplyScalar(scale),tint,q);
+        const scale=(.8+.28*Math.sin(f*3.6))*(1-.59*f**3)*(1+.078*Math.sin(2.3*i+sign+dx));
+        leaflets.put(curve.getPointAt(t+.007*sign),new V(.077,.188,.177).multiplyScalar(scale),tint,q);
       }
     }
   }
-  fern(.52,-.24,.44,'#78aa69');
+  fern(.53,-.24,.46,'#6f9f62');
   fern(-.14,-.42,.39,'#568947');
-  fern(.51,.32,.285,'#b0c94e');
+  fern(.56,.31,.31,'#a4c647');
   fern(-.19,.25,.235,'#82aa42');
 
   // Flared bells on individual arches. Each has a rolled calyx and pollen.
@@ -71,6 +72,27 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
     beads.put(tip,new V(.034,.026,.034).multiplyScalar(s),'#799727',q);
     bells.put(local(0,-.091,0),new V(.094,.172,.094).multiplyScalar(s),'#ffcd28',q);
     for(let i=0;i<3;i++)beads.put(local(.02*Math.cos(i*2.1),-.155,.02*Math.sin(i*2.1)),new V(.011,.024,.011),'#f39b12',q);
+  }
+  // Little cups grow in uneven groups between the bells and the edging.
+  const petals=batch(new T.SphereGeometry(1,14,10),velvet({roughness:.63}),96);
+  const gold=batch(new T.SphereGeometry(1,16,10),velvet(),16);
+  for(const [z0,offset,count] of [[-.415,1.42,4],[-.205,1.31,3],[.27,1.32,3],[.7,1.38,5]]){
+    for(let j=0;j<count;j++){
+      const z=z0+.063*(j-count*.5),x=path(z)+offset+.048*Math.sin(4*j+z0);
+      const root=new V(x,ground(x,z)-.016,z);
+      const scale=.74+.22*Math.cos(9*z+j*2.4);
+      const top=root.clone().add(new V(-.025,.12+.084*scale,.028*Math.sin(j)));
+      stem([root,root.clone().lerp(top,.53).add(new V(.013,0,0)),top],.0032);
+      const tilt=new T.Quaternion().setFromEuler(new T.Euler(.35+.3*Math.cos(j*4),0,.24+.3*Math.sin(j)));
+      gold.put(top,new V(.016,.013,.016).multiplyScalar(scale),'#ffae35',tilt);
+      for(let k=0;k<6;k++){
+        const a=k*Math.PI/3+j;
+        const q=tilt.clone().multiply(new T.Quaternion().setFromAxisAngle(up,a));
+        const center=new V(0,.006,.024).multiplyScalar(scale).applyQuaternion(q).add(top);
+        q.multiply(new T.Quaternion().setFromAxisAngle(new V(1,0,0),-.31-.13*Math.sin(5*a)));
+        petals.put(center,new V(.014,.009,.023).multiplyScalar(scale),k%2?'#fff7d8':'#ffeac7',q);
+      }
+    }
   }
   scene.add(new T.Mesh(mergeGeometries(stems),green));
   stems.forEach(g=>g.dispose());
@@ -100,17 +122,23 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
   for(let i=0;i<16;i++){
     if(i%4===2 || i%4===3)continue;
     const z=-.93+.105*i,x=path(z)+1.35+.18*random(),r=.059+random()*.064;
+    if(nearBridge(x,z,r*.65))continue;
     moss.put(new V(x,ground(x,z)-.024,z),new V(r,r*.56,r*.99),i%2?'#839e32':'#9caf3c');
     rootAt(x,z,r*1.5);
   }
+  for(const [z,offset,r] of [[-.42,1.58,.138],[-.32,1.43,.105],[.17,1.39,.126],[.55,1.47,.164],[.73,1.52,.11]]){
+    const x=path(z)+offset;
+    moss.put(new V(x,ground(x,z)+.007,z),new V(r,r*.78,r*.91),r>.13?'#88a139':'#a8b949');
+    rootAt(x,z,r*1.36);
+  }
   // One instanced draw for tiny rounded pads between the longer fibres.
-  const buds=batch(new T.SphereGeometry(1,7,5),velvet({roughness:.97}),3600);
+  const buds=batch(new T.SphereGeometry(1,7,5),velvet({roughness:.97}),28*160);
   const pose=new T.Matrix4(), point=new V();
   for(let i=0;i<moss.mesh.count;i++){
     moss.mesh.getMatrixAt(i,pose);
     const radius=pose.getMaxScaleOnAxis();
-    for(let j=0;j<200;j++){
-      const angle=2.39996*j+i, y=(j+.5)/200, span=Math.sqrt(1-y*y);
+    for(let j=0;j<160;j++){
+      const angle=2.39996*j+i, y=(j+.5)/160, span=Math.sqrt(1-y*y);
       const x=span*Math.cos(angle),z=span*Math.sin(angle);
       const r=1+.064*Math.sin(4*x+z)*Math.cos(3*y-2*z)+.026*Math.cos(7*z+3*x);
       point.set(x,y,z).multiplyScalar(r-.012).applyMatrix4(pose);
@@ -119,30 +147,21 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
     }
   }
   buds.mesh.userData.fibres=true;
-  mossNap(scene,moss.mesh,random,105000);
+  mossNap(scene,moss.mesh,random,138000);
 
   // A fine pile over the existing turf. Shade neighbouring strands together
   // and keep the tips short enough to make soft clumps at this distance.
-  const xyz:number[]=[],rgb:number[]=[],normals:number[]=[];
-  for(let i=0;i<38000;i++){
-    const z=-.95+random()*1.86,x=path(z)+1.215+random()*.72;
-    const y=ground(x,z);
-    if(y<.16)continue;
-    const wave=Math.sin(x*26-z*12)*Math.cos(z*22+x*12);
-    const height=.025+.009*wave+.018*random(),angle=random()*Math.PI;
-    const u=.0028*Math.cos(angle),v=.0028*Math.sin(angle);
-    const bend=.01*Math.sin(x*14+z*18)+.005*random();
-    xyz.push(x-u,y-.011,z-v,x+u,y-.011,z+v,x+bend,y+height,z-.006);
-    const shade=.83+.11*wave+.1*random();
-    for(const gain of [.58,.58,1.15]){
-      const c=shade*gain;
-      rgb.push(.226*c,.344*c,.034*c);
-      normals.push(-bend*12,.98,.075);
-    }
+  // Bend a single tapered ribbon, then instance it in soft swirls.
+  const fleece=new T.PlaneGeometry(1,1,1,4);
+  const blade=fleece.attributes.position;
+  const colors=new T.BufferAttribute(new Float32Array(blade.count*3),3);
+  for(let i=0;i<blade.count;i++){
+    const t=blade.getY(i)+.5;
+    blade.setXYZ(i,blade.getX(i)*(1-.97*t*t),t-.17*t**3,.44*t*t);
+    fleece.attributes.normal.setXYZ(i,0,.97,.24);
+    colors.setXYZ(i,.33+.92*t,.47+.69*t,.38+.46*t);
   }
-  const fleece=new T.BufferGeometry();
-  for(const [key,values] of Object.entries({position:xyz,color:rgb,normal:normals}))
-    fleece.setAttribute(key,new T.Float32BufferAttribute(values,3));
+  fleece.setAttribute('color',colors);
   const pile=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:1});
   pile.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
@@ -152,7 +171,24 @@ export function plantBend(scene:T.Scene,ground:Ground,path:(z:number)=>number,st
       outgoingLight+=sqrt(diffuseColor.rgb)*vec3(.22,.20,.11)*fringe*fringe;
       #include <opaque_fragment>`);
   };
-  const fibres=new T.Mesh(fleece,pile);
+  const fibres=new T.InstancedMesh(fleece,pile,32000);
+  fibres.count=0;
+  const tuft=new T.Object3D(),tint=new T.Color();
+  for(let i=0;i<fibres.instanceMatrix.count;i++){
+    const z=-.92+random()*1.83,x=path(z)+1.225+random()*.675;
+    const y=ground(x,z);
+    // Feather the patch around the angled plank and the first post.
+    if(y<.16||nearBridge(x,z,.025+.065*random()))continue;
+    const wave=Math.sin(x*26-z*12)*Math.cos(z*22+x*12);
+    const height=.061+.021*wave+.029*random();
+    tuft.position.set(x,y-.014,z);
+    tuft.rotation.y=1.4*Math.sin(x*12+z*15)+3.1*random();
+    tuft.scale.set(.004+.004*random(),height,height*(.64+.55*random()));
+    tuft.updateMatrix();
+    fibres.setMatrixAt(fibres.count,tuft.matrix);
+    tint.setHSL(.214+.016*wave+.015*random(),.61,.193+.061*random()+.032*wave);
+    fibres.setColorAt(fibres.count++,tint);
+  }
   fibres.userData.fibres=true;
   scene.add(fibres);
 }

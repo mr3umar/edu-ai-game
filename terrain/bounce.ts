@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 import {studio,bouncedLight} from './studio/look';
+import {surfaceRelief} from './studio/relief';
+import {transmitSun} from './studio/transmission';
 import {softenShadows} from './shadows';
 import * as T from 'three';
 
@@ -80,10 +82,23 @@ export function illuminate(scene:T.Scene,volume:T.Data3DTexture,atlas:T.Texture|
     const material:T.MeshStandardMaterial=mesh.material;
     seen.add(material);
     const compile=material.onBeforeCompile, key=material.customProgramCacheKey();
-    material.customProgramCacheKey=()=>key+'-cove';
+    const thinness:string|undefined=material.userData.thinness;
+    const reliefHeight:string|undefined=material.userData.studioHeight;
+    const petal=!!material.userData.petal;
+    const satin=!!material.userData.satin;
+    material.customProgramCacheKey=()=>[key,'cove',thinness,reliefHeight,petal,satin].join('|');
     material.onBeforeCompile=(shader,renderer)=>{
       compile.call(material,shader,renderer);
       shader.fragmentShader=softenShadows(shader.fragmentShader);
+      if(reliefHeight)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',surfaceRelief(reliefHeight));
+      if(thinness)shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',transmitSun(thinness,petal));
+      if(satin)shader.fragmentShader=shader.fragmentShader.replace('#include <lights_physical_fragment>',`
+        if(studio){
+          // Broad satin reflection across the grain, duller in open pores.
+          roughnessFactor=clamp(.42+1.28*(roughnessFactor-.485),.34,.68);
+        }
+        #include <lights_physical_fragment>
+        if(studio)material.specularColor*=vec3(1.34,1.22,1.08);`);
       shader.uniforms.coveVolume={value:volume};
       shader.uniforms.studio=studio;
       shader.uniforms.studioAtlas={value:atlas};
@@ -97,9 +112,13 @@ export function illuminate(scene:T.Scene,volume:T.Data3DTexture,atlas:T.Texture|
         vec4 lightField=texture(coveVolume,coord);
         reflectedLight.indirectDiffuse*=.41+.59*lightField.a;
         if(studio){
-          vec4 bounced=studioBounce(probePosition,worldN);
-          reflectedLight.indirectDiffuse+=diffuseColor.rgb*(bounced.rgb*.72+lightField.rgb*.065);
-          reflectedLight.indirectDiffuse*=mix(vec3(.47,.49,.56),vec3(1.),bounced.a);
+          vec4 bounced=studioBounce(probePosition,worldN,${material.userData.explorer ? "true" : "false"});
+          // Warm reflected light beneath eaves, cooler sky on upward faces.
+          float under=1.-smoothstep(-.65,.7,worldN.y);
+          vec3 bounceTint=mix(vec3(.9,.94,1.),vec3(1.035,1.015,.995),under);
+          vec3 spill=bounced.rgb*bounceTint+lightField.rgb*(.055+.055*under);
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*spill*.85;
+          reflectedLight.indirectDiffuse*=mix(vec3(.39,.42,.49),vec3(1.),bounced.a);
           reflectedLight.indirectSpecular*=.54+.46*bounced.a;
         }else reflectedLight.indirectDiffuse+=diffuseColor.rgb*lightField.rgb*.26;
         reflectedLight.indirectSpecular*=.55+.45*lightField.a;`);

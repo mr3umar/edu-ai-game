@@ -1,8 +1,8 @@
-import {fishMirror,flexTail,poolWaves} from './pool-optics';
+import {poolLevel,flexTail,poolWaves} from './pool-optics';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
-const surface=-.12;
+const surface=poolLevel;
 const {sin,cos,PI}=Math;
 
 // Model along +X so the tail and paired fins can flex together in one draw.
@@ -56,7 +56,7 @@ function goldfish(gold:string,phase:number,rings:T.Vector3[],waveTime:{value:num
       // Apparent depth from Snell's law, then bend the ray at the wave face.
       vec3 apparent=poolPos;
       float submersion=max(0.,-.12-poolPos.y);
-      if(submersion>0.){
+      if(submersion>0. && cameraPosition.y>-.12){
         vec3 sight=normalize(cameraPosition-poolPos);
         float cosine=max(.03,sight.y);
         float ratio=cosine/sqrt(1.333*1.333-1.+cosine*cosine);
@@ -93,7 +93,7 @@ export function addGoldfish(scene:T.Scene,splash:(point:T.Vector3)=>void){
     scene.add(fish.mesh);
     return fish;
   });
-  const mirror=fishMirror(school[0].mesh,school[0].time);
+
   const drops=new T.InstancedMesh(new T.SphereGeometry(1,8,6),
     new T.MeshBasicMaterial({color:'#dcffff',transparent:true,opacity:.82,depthWrite:false}),14);
   drops.frustumCulled=false;
@@ -157,5 +157,5 @@ export function addGoldfish(scene:T.Scene,splash:(point:T.Vector3)=>void){
     drops.instanceMatrix.needsUpdate=true;
   }
   update(0);
-  return {update,rings,mirror,shadows};
+  return {update,rings,lead:school[0].mesh,shadows};
 }

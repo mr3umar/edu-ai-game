@@ -37,14 +37,15 @@ export function addLibrary(scene:T.Scene){
     add(new RoundedBoxGeometry(w,h,d,1,r).rotateZ(angle).translate(a,b,c),m);
   }
   function oval(m:Mat,a:number,b:number,c:number,w:number,h:number,d:number,angle=0){
-    add(new T.SphereGeometry(1,18,12).scale(w,h,d).rotateZ(angle).translate(a,b,c),m);
+    const large=Math.max(w,d)>.2;
+    add(new T.SphereGeometry(1,large?72:18,large?24:12).scale(w,h,d).rotateZ(angle).translate(a,b,c),m);
   }
   function disc(m:Mat,r:number,h:number,a:number,b:number,c:number){
-    add(new T.CylinderGeometry(r,r,h,48).translate(a,b,c),m);
+    add(new T.CylinderGeometry(r,r,h,r>.2?72:48).translate(a,b,c),m);
   }
   function tube(m:Mat,r:number,points:number[][]){
     const curve=new T.CatmullRomCurve3(points.map(p=>new V(...p)));
-    add(new T.TubeGeometry(curve,Math.max(12,points.length*2),r,10),m);
+    add(new T.TubeGeometry(curve,Math.max(12,points.length*2),r,r>.04?24:10),m);
   }
   // The open front is a cut through a seed-shaped vault.
   const arc=(r:number,depth:number,lo=-.67,hi=pi+.67)=>Array.from({length:65},(_,i)=>{
@@ -285,16 +286,20 @@ export function addLibrary(scene:T.Scene){
   for(const [a,c] of [[-.83,-.39],[.36,-.56],[.72,-.13]]){
     disc(plum,.224,.205,a,.161,c);
     oval(violet,a,.248,c,.232,.082,.232);
-    add(new T.TorusGeometry(.224,.009,7,32).rotateX(pi/2).translate(a,.231,c),cream);
+    add(new T.TorusGeometry(.228,.009,10,72).rotateX(pi/2).translate(a,.231,c),cream);
   }
-  // Woven rug and a fine border just beneath the reading table.
-  for(const [m,r,h] of [[sea,1.02,.04],[cream,.96,.046],[sea,.933,.05]] as const){
-    add(new T.CylinderGeometry(r,r,.009,56).scale(1,1,.626).translate(0,h,-.444),m);
+  // A single rug surface with a flush border prevents overlapping discs
+  // from peeking through one another at shallow viewing angles.
+  add(new T.CylinderGeometry(1.02,1.02,.0195,96,1,true).scale(1,1,.626).translate(0,.04475,-.444),sea);
+  for(const [m,inner,outer] of [[sea,0,.933],[cream,.933,.96],[sea,.96,1.02]] as const){
+    add(new T.RingGeometry(inner,outer,96).rotateX(-pi/2).scale(1,1,.626).translate(0,.0545,-.444),m);
   }
   const pedestal=[[.25,.048],[.253,.073],[.226,.096],[.179,.121],[.142,.264],[.163,.362],[.216,.42],[.25,.442]];
-  add(new T.LatheGeometry(pedestal.map(([a,b])=>new T.Vector2(a,b)),40).translate(-.28,0,-.34),honey);
-  for(const [r,h] of [[.23,.081],[.17,.376],[.47,.477]])
-    add(new T.TorusGeometry(r,.009,7,48).rotateX(pi/2).translate(-.28,h,-.34),maple);
+  const profile=new T.SplineCurve(pedestal.map(([a,b])=>new T.Vector2(a,b))).getPoints(42);
+  add(new T.LatheGeometry(profile,72).translate(-.28,0,-.34),honey);
+  // Seat both bands on the actual profile, including its curved foot.
+  for(const {x:r,y:h} of [profile[6],profile[30],new T.Vector2(.476,.477)])
+    add(new T.TorusGeometry(r,.006,10,72).rotateX(pi/2).translate(-.28,h,-.34),maple);
   box(palette[3],.17,.032,.22,-.60,.53,-.4,.008);
   box(palette[0],.18,.035,.21,-.58,.565,-.39,.008);
   disc(honey,.476,.083,-.28,.46,-.34);oval(rim,-.28,.494,-.34,.478,.034,.478);

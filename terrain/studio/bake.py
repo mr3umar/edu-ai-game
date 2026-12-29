@@ -32,14 +32,14 @@ def material(name,color,emission=0):
  bs.inputs['Emission Color'].default_value=(*color,1)
  bs.inputs['Emission Strength'].default_value=emission
  return mat
-sun=bpy.data.lights.new('Afternoon','SUN')
-sun.energy=4.6
-sun.angle=.14
-sun.color=(1,.83,.63)
+sun=bpy.data.lights.new('Morning','SUN')
+sun.energy=5.35
+sun.angle=.165
+sun.color=(1,.78,.57)
 lamp=bpy.data.objects.new('Sun',sun)
 scene.collection.objects.link(lamp)
 from mathutils import Vector
-lamp.rotation_euler=Vector((-.87,.14,-1.06)).to_track_quat('-Z','Y').to_euler()
+lamp.rotation_euler=Vector((-.996,-.09,-.6745)).to_track_quat('-Z','Y').to_euler()
 def geometry(name,verts,faces):
  mesh=bpy.data.meshes.new(name)
  mesh.vertices.add(len(verts))

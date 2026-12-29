@@ -9,7 +9,16 @@ export function cedar(color:string){
   material.roughnessMap=material.map;
   material.roughness=.53;
   material.clearcoat=.22;
-  material.onBeforeCompile=()=>{};
+  material.userData.studioHeight='.006*texelRoughness.g';
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      if(studio){
+        float pore=clamp(.915-texelRoughness.g,-.08,.19);
+        roughnessFactor=.48+1.2*pore;
+        diffuseColor.rgb*=1.-vec3(.54,.69,.86)*pore;
+      }`);
+  };
   material.customProgramCacheKey=()=> 'treehouse-cedar';
   return material;
 }

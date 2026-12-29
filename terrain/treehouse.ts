@@ -43,7 +43,7 @@ export function addHouse(scene:T.Scene){
     put(mat,new T.CylinderGeometry(top,r,h,32),p.clone().add(new T.Vector3(0,h/2,0)));
   }
   function rail(mat:T.Material,points:T.Vector3[],r:number){
-    put(mat,new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*3,r,10,false));
+    put(mat,new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*3,r,r>=.035?24:10,false));
   }
   function bead(mat:T.Material,p:T.Vector3,r:number){
     put(mat,new T.SphereGeometry(r,14,10),p);

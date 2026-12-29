@@ -8,7 +8,7 @@ button{font:inherit;font-size:.86rem;font-weight:bold;color:#205647;background:v
 #stand:hover{background:#ffdd9f}
 #viewport:not([data-ready]):not(:has(~#fallback:not([hidden])))::before{content:"Preparing the cove…";position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);color:#203e36;background:#fff9eb;border-radius:20px;padding:12px 18px;white-space:nowrap}
 #study{--top:max(14px,env(safe-area-inset-top));--right:max(14px,env(safe-area-inset-right))}
-#viewport:not([data-ready])~:is(#options-button,#stand,#stick){visibility:hidden}
+#viewport:not([data-ready])~:is(#options-button,#stand,#build,#stick){visibility:hidden}
 #options-button{position:absolute;top:var(--top);right:var(--right);display:grid;place-items:center;width:46px;height:46px;padding:0;border-radius:50%;box-shadow:0 3px 15px #14382d35}
 #options{position:fixed;inset:calc(var(--top) + 54px) var(--right) auto auto;margin:0;padding:14px;width:min(556px,calc(100vw - var(--right) - 14px));max-height:calc(100dvh - var(--top) - 70px - env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;background:#fffaf0fa;color:#205647;border:1px solid white;border-radius:20px;box-shadow:0 8px 28px #18342d38}
 #options:popover-open{display:grid;grid-template-columns:1fr 2fr;gap:16px}
@@ -33,3 +33,9 @@ button{font:inherit;font-size:.86rem;font-weight:bold;color:#205647;background:v
 #stick.active{cursor:grabbing;background-color:#174f48a6}
 @media(max-width:860px){#stick{width:96px}}
 @media(max-height:490px){#stick{width:78px}}
+#build{position:absolute;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#14665f;color:#fffbe6;padding:.75rem 1.3rem;border:2px solid #ffe5ae;box-shadow:0 4px 12px #32281040;white-space:nowrap}
+#build:hover{background:#1b786d}
+@media(max-width:520px){
+  #build{left:18px;transform:none}
+  #build:not([hidden])~#stick{display:none}
+}

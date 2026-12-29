@@ -9,7 +9,7 @@ export function footpaths(route:CatmullRomCurve3,path:(z:number)=>number,lift:(x
   const indexAt=(x:number)=>main.findIndex(p=>p.x>=x);
   const junction=indexAt(1.53);
   const stair=indexAt(2.62);
-  const east=[main[junction],...Array.from({length:90},(_,i)=>{
+  const east=[main[junction],...Array.from({length:62},(_,i)=>{
     const x=1.58+i*.052,z=stairTrail(x);
     return new Vector3(x,lift(x,z)+.023,z);
   })];
@@ -60,5 +60,11 @@ export function footpaths(route:CatmullRomCurve3,path:(z:number)=>number,lift:(x
     }else p.add(offset.subVectors(goal,p).setLength(speed));
     return true;
   }
-  return {step,rejoin,reset(){branch=undefined;segment=0;}};
+  function workshopStart(p:Vector3){
+    branch=east;
+    segment=east.findIndex(point=>point.x>=4.48);
+    p.copy(east[segment]);
+    return junction*length/480;
+  }
+  return {step,rejoin,workshopStart,reset(){branch=undefined;segment=0;}};
 }

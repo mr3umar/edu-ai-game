@@ -1,3 +1,4 @@
+import {thinSurface} from './studio/transmission';
 import {crown} from './crown';
 import {addHouse} from "./treehouse";
 import {sunlight} from './daylight';
@@ -91,6 +92,7 @@ export function blossomTrees(scene:T.Scene,lift:(x:number,z:number)=>number){
   const leafMap=veins();
   const canopy=new T.MeshStandardMaterial({map:leafMap,vertexColors:true,roughness:.44,
     side:T.DoubleSide,bumpMap:leafMap,bumpScale:.013});
+  thinSurface(canopy,'smoothstep(.08,.5,abs(vMapUv.x-.5))');
   canopy.onBeforeCompile=shader=>{
     shader.uniforms.sunDirection={value:sunlight};
     shader.fragmentShader='uniform vec3 sunDirection;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -238,7 +240,7 @@ export function blossomTrees(scene:T.Scene,lift:(x:number,z:number)=>number){
   }
   libraryTree();
 
-  tree(5.32,-1.10,1.77,-.84,false);
+  tree(6.26,1.84,1.38,-.84,false);
   function greatTree(){
     const root=addHouse(scene);
     const wood=[

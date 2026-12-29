@@ -26,6 +26,7 @@ export function landing(x:number,z:number,y:number){
   return T.MathUtils.lerp(y,.54,blend*(1-T.MathUtils.smoothstep(Math.abs(s-length-.24),.57,1.04)));
 }
 
+const gradient=(s:number)=>(.21+.635*Math.PI*Math.cos(Math.PI*s/length))/length;
 const height=(s:number)=>.364+.21*s/length+.635*Math.sin(Math.PI*s/length);
 
 export function crossing(){
@@ -41,7 +42,9 @@ export function addBridge(scene:T.Scene,grain:T.Texture){
   bridge.rotation.y=-Math.atan2(axis.y,axis.x);
   scene.add(bridge);
   function wood(color:string){
-    const material=new T.MeshStandardMaterial({color,roughness:.47,normalMap:relief('wood'),normalScale:new T.Vector2(.32,.32)});
+    const material=new T.MeshStandardMaterial({color,roughness:.47,normalMap:relief('wood'),normalScale:new T.Vector2(.12,.12)});
+    material.userData.satin=true;
+    material.userData.studioHeight='.007*cut.g';
     material.onBeforeCompile=shader=>{
       shader.uniforms.plankMap={value:cedarSheet()};
       shader.vertexShader='varying vec3 timber;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n timber=position;');
@@ -51,85 +54,147 @@ export function addBridge(scene:T.Scene,grain:T.Texture){
         vec3 cut=texture2D(plankMap,vec2(u+timber.y*.29,timber.z*.52+timber.y*.17)).rgb;
         diffuseColor.rgb*=cut*1.096;`).replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor+=.58*(.91-cut.g);`);
+        roughnessFactor+=.58*(.91-cut.g);
+        if(studio){
+          float pore=clamp(.915-cut.g,-.08,.19);
+          roughnessFactor+=.78*pore;
+          diffuseColor.rgb*=1.-vec3(.57,.7,.83)*pore;
+        }`);
     };
     return material;
   }
-  const maple=wood('#ffe4ae'), edge=wood('#d8935b'), rail=wood('#9ac582'), vein=wood('#719949');
-  const boards=['#f59b78','#ffb28b','#ffbd8d','#fca981'].map(wood);
-  const slope=(s:number)=>Math.atan((.21+.635*Math.PI*Math.cos(Math.PI*s/length))/length);
-  function mesh(geometry:T.BufferGeometry,material:T.Material,x:number,y:number,z:number){
+  const maple=wood('#ffe2bf'),edge=wood('#c38451'),trim=wood('#edaa73');
+  const rail=new T.MeshStandardMaterial({color:'#78a77b',roughness:.41});
+  const boards=['#ef9172','#f99f7c','#f69b78','#f39273'].map(wood);
+  function mesh(geometry:T.BufferGeometry,material:T.Material,x=0,y=0,z=0){
     const obj=new T.Mesh(geometry,material);
     obj.position.set(x,y,z);
     bridge.add(obj);
     return obj;
   }
   function line(points:T.Vector3[],r:number,material:T.Material){
-    mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*3,r,12),material,0,0,0);
+    mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*2,r,r>=.045?28:12),material);
   }
-  const step=length/17;
-  for(let i=0;i<17;i++){
+  // The deep arch carries the planks all the way across the channel.
+  const depth=(x:number)=>.335+.095*(2*x/length-1)**2;
+  const arch=new T.BoxGeometry(length,1,1.55,96,1,1);
+  const p=arch.attributes.position;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i)+length/2;
+    p.setXYZ(i,x,height(x)-.12-(.5-p.getY(i))*(depth(x)-.12),p.getZ(i));
+  }
+  arch.computeVertexNormals();
+  mesh(arch,edge);
+  const step=length/15;
+  const sill=wood('#f6b689');
+  for(const material of [sill,...boards])material.vertexColors=true;
+  for(let i=0;i<15;i++){
     const x=(i+.5)*step;
-    const plank=new RoundedBoxGeometry(step/Math.cos(slope(x))+.003,.144,1.62,5,.055);
-    mesh(plank,boards[(i*7+Math.floor(i/3))%4],x,height(x)-.069,0).rotation.z=slope(x);
+    const plank=new RoundedBoxGeometry(step+.016,.176,1.51,5,.037);
+    const tint=new T.BufferAttribute(new Float32Array(plank.attributes.position.count*3),3);
+    plank.setAttribute('color',tint);
+    // Shear the rounded treads along the walking profile, including their lips.
+    const v=plank.attributes.position,n=plank.attributes.normal;
+    for(let j=0;j<v.count;j++){
+      const s=x+v.getX(j);
+      const slope=gradient(s);
+      // Darken the recessed edges without a gap in the walking surface.
+      const lip=T.MathUtils.smoothstep(Math.abs(v.getX(j)),step/2-.03,step/2+.006);
+      tint.setXYZ(j,1-.31*lip,1-.43*lip,1-.49*lip);
+      v.setY(j,v.getY(j)+height(s)-height(x));
+      n.setX(j,n.getX(j)-slope*n.getY(j));
+    }
+    plank.normalizeNormals();
+    mesh(plank,i===0||i===14?sill:boards[i%4],x,height(x)-.088,0);
   }
   for(let i=0;i<2;i++){
-    // Continue the deck over the angled seam with the library path.
-    mesh(new RoundedBoxGeometry(.36,.10,1.60+i*.06,4,.045),maple,-.17-i*.34,.313,0);
-    mesh(new RoundedBoxGeometry(.36,.105,1.6-i*.12,4,.05),maple,length+.17+i*.34,.513,0);
+    mesh(new RoundedBoxGeometry(.36,.10,1.60+i*.06,4,.028),maple,-.17-i*.34,.313,0);
+    mesh(new RoundedBoxGeometry(.36,.105,1.6-i*.12,4,.028),maple,length+.17+i*.34,.52,0);
   }
-  const cap=new T.SphereGeometry(.076,20,12);
-  const bolt=new T.SphereGeometry(.038,16,10);
-  const brass=wood('#eaa447');
-  for(const x of [.24,length-.24]){
-    mesh(new RoundedBoxGeometry(.52,.36,1.66,4,.08),edge,x,height(x)-.295,0);
-  }
-  // Seat the timber on weathered stone at both water edges.
-  const limestone=new T.MeshStandardMaterial({color:'#d3b49e',map:grain,bumpMap:grain,bumpScale:.034,roughness:.91});
-  const base=new T.SphereGeometry(1,28,18);
-  for(const x of [.29,length-.37]){
+  const limestone=new T.MeshStandardMaterial({color:'#c6aba0',map:grain,bumpMap:grain,bumpScale:.034,roughness:.91});
+  const base=new T.SphereGeometry(1,32,22);
+  for(const x of [.23,length-.29]){
     for(const side of [-1,0,1]){
-      const stone=mesh(base,limestone,x,.031,side*.67);
-      stone.scale.set(.46,.39+(x>1?.19:0),.48);
+      const stone=mesh(base,limestone,x,.005,side*.69);
+      stone.scale.set(.48,.36+(x>1?.16:0),.48);
       stone.rotation.y=side*.58;
     }
   }
-  mesh(new RoundedBoxGeometry(.58,.099,1.59,4,.048),maple,-.27,.303,0);
-  // Sweep an oval along a bent stem. The post flares out where it meets the deck.
-  const support=new T.LatheGeometry(Array.from({length:31},(_,i)=>{
-    const t=i/30;
-    const width=.044+.103*(1-T.MathUtils.smoothstep(t,.14,.95));
-    return new T.Vector2(width,-.14+.746*t);
-  }),28);
-  const pos=support.attributes.position;
-  for(let i=0;i<pos.count;i++){
-    const y=pos.getY(i),t=(y+.14)/.746;
-    const bend=-.097*Math.sin(Math.PI*t)*t*1.67;
-    pos.setXYZ(i,pos.getX(i)+bend,y,pos.getZ(i)*(.74+.36*t));
-  }
-  support.computeVertexNormals();
+  const cap=new T.SphereGeometry(.084,32,20);
+  const pin=new T.SphereGeometry(1,20,12);
+  const bronze=wood('#ac6a34'),brass=wood('#f0b76d');
+  const sage=wood('#aab77a');
+  const railY=(x:number)=>height(x)+.605+.145*Math.sin(Math.PI*x/length);
   for(const side of [-1,1]){
-    const arch=(dy:number,z:number)=>Array.from({length:41},(_,i)=>{
-      const x=length*i/40;
-      return new T.Vector3(x,height(x)+dy,z*side);
+    const curve=(y:(x:number)=>number,z:number,overhang=0)=>Array.from({length:51},(_,i)=>{
+      const x=(length+2*overhang)*i/50-overhang;
+      return new T.Vector3(x,y(x),z*side);
     });
-    line(arch(-.13,.734),.1,edge);
-    line(arch(-.06,.792),.048,maple);
-    const handrail=arch(.625,.77);
-    line(handrail,.076,rail);
-    for(const tip of [handrail[0],handrail[40]])mesh(cap,rail,tip.x,tip.y,tip.z);
-    for(let i=0;i<=7;i++){
-      const x=.062+i*(length-.124)/7,y=height(x);
-      const post=mesh(support,maple,x,y,side*.77);
-      post.rotation.y=i>3?Math.PI:0;
-      mesh(bolt,brass,x,y-.022,side*.88);
-      if(i===0||i===7){
-        const emblem=(h:number,w:number)=>new T.Vector3(x-.153,y+h,side*.77+w);
-        line([emblem(-.053,0),emblem(.08,0),emblem(.227,0)],.007,vein);
-        for(const sign of [-1,1]){
-          const leaf=mesh(new T.SphereGeometry(1,16,10),vein,x-.154,y+.072+sign*.044,side*.77+sign*.028);
-          leaf.scale.set(.015,.056,.020);
-          leaf.rotation.x=sign*.53;
+    line(curve(x=>height(x)-.065,.77),.074,trim);
+    const handrail=curve(railY,.798,.045);
+    line(handrail,.084,rail);
+    for(const tip of [handrail[0],handrail[50]])mesh(cap,rail,tip.x,tip.y,tip.z);
+    for(let i=0;i<7;i++){
+      const terminal=i===0||i===6;
+      const x=.105+i*(length-.21)/6, inward=i<3?1:-1;
+      // Outer ribs curl under the stringer. The wider terminal posts have
+      // a flatter face for the three-leaf marquetry at each entrance.
+      const bend=(h:number)=>terminal?inward*.079*T.MathUtils.smoothstep(h,.12,.63):
+        inward*(-.118*Math.sin(Math.PI*(h+.32)/.99)+.045);
+      const sections=40,sides=32;
+      const vertices:number[]=[],indices:number[]=[],uv:number[]=[];
+      const power=(a:number)=>Math.sign(a)*Math.abs(a)**(terminal?.47:.78);
+      const low=terminal?-.34:-depth(x)-.038;
+      const high=railY(x+bend(.68))-height(x);
+      for(let j=0;j<=sections;j++){
+        const t=j/sections,h=T.MathUtils.lerp(low,high,t);
+        const taper=T.MathUtils.smoothstep(h,.035,high);
+        const wrap=terminal?0:Math.pow(Math.max(0,1-t),2.4);
+        const width=(terminal?.157:.155)*(1-.48*taper);
+        const radius=(terminal?.204:.122)*(1-.63*taper);
+        for(let k=0;k<sides;k++){
+          const a=2*Math.PI*k/sides;
+          const dx=bend(h)+width*power(Math.cos(a));
+          const z=side*(.798+.13*Math.sin(Math.PI*wrap)-.16*wrap)+radius*power(Math.sin(a));
+          const follow=terminal?0:1-T.MathUtils.smoothstep(h,0,.55);
+          vertices.push(dx,h+follow*(height(x+dx)-height(x)),z);
+          uv.push(k/sides,t);
+          if(j<sections){
+            const b=j*sides+k,c=j*sides+(k+1)%sides;
+            indices.push(b,b+sides,c,c,b+sides,c+sides);
+          }
+        }
+      }
+      for(let k=1;k<sides-1;k++){
+        const top=sections*sides;
+        indices.push(0,k,k+1,top,top+k+1,top+k);
+      }
+      const post=new T.BufferGeometry();
+      post.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+      post.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      post.setIndex(indices);
+      post.computeVertexNormals();
+      mesh(post,maple,x,height(x),0);
+      if(!terminal)continue;
+      for(const [mat,r,z] of [[bronze,.044,.999],[brass,.032,1.011]] as const){
+        mesh(pin,mat,x,height(x)+.025,side*z).scale.set(r,r,.015);
+      }
+      const face=(h:number,w:number,offset=0)=>new T.Vector3(
+        x+inward*(-.157+.155*T.MathUtils.smoothstep(h,.12,.63)-offset),height(x)+h,side*.798+w);
+      line([face(-.029,0),face(.09,0),face(.18,0),face(.246,0)],.008,bronze);
+      for(const sign of [-1,0,1]){
+        const h=sign?.113:.245;
+        // A tapered lens with a narrow walnut border follows the curved face.
+        for(const [mat,scale,offset] of [[bronze,1,.005],[sage,.79,.009]] as const){
+          const leaf=new T.SphereGeometry(1,20,16);
+          const a=leaf.attributes.position;
+          for(let j=0;j<a.count;j++){
+            const u=a.getY(j),w=a.getZ(j)*Math.sqrt(1-u*u);
+            const point=face(h+scale*(.075*u-.022*w*sign),sign*.048+scale*(.047*sign*u+.039*w),offset+.006*a.getX(j)*inward);
+            a.setXYZ(j,point.x,point.y,point.z);
+          }
+          leaf.computeVertexNormals();
+          mesh(leaf,mat);
         }
       }
     }

@@ -1,22 +1,24 @@
-import {studySpot} from './treehouse';
-import {poolWaves} from './pool-optics';
+import {activities,isRoom,type Room} from './visit';
+import {addWorkshop,workshopBase} from './workshop';
+import {poolLevel,poolWaves,poolLight,reflectView,movingReflection} from './pool-optics';
 import {addGoldfish} from './goldfish';
 import {islandAudio} from "./audio";
 import {createCompanion} from './companion';
 import {cloudUniforms,cloudSky,loadClouds} from './sky/clouds';
 import {walkingInput} from './walking';
 import {plantBend} from './benchmark';
-import {FrameBudget} from './quality';
+import {FrameBudget,landscapeSamples} from './quality';
 import {windTips} from './pollinators';
 import {shoreFinish} from './studio/surfaces';
 import {studio,studioLighting,gradeExplorer,loadAtlas,printGrade} from './studio/look';
 import {grassPile,rootAt,rootShade} from './grass-pile';
 import {lightLook,filmGrade} from './cinematic';
-import {addLibrary,inLibrary,readingSpot} from './library';
+import {addLibrary,inLibrary} from './library';
 import {addBreeze} from './calm';
-import {horizon} from './horizon';
+import {openSea} from './open-sea';
+import {horizon,seaHorizon} from './horizon';
 import {bakeCove,illuminate,readBake} from './bounce';
-import {coveLight,relief,sunlight as sun} from './daylight';
+import {coveLight,covePanorama,originalSun,studioSun,relief,sunlight as sun} from './daylight';
 import { createExplorer } from './explorer';
 import {aboveLanding,stairTrail,trailDistance,trailShader} from './trail';
 import {nearBridge,bridgeEnds,addBridge, landing, atLanding} from './bridge';
@@ -33,8 +35,9 @@ float noise(vec2 p){
   vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),u.x),u.y);
 }
-float riverCenter(float z){return .96*sin(z*.285)+.36*sin(z*.69+1.2);}
-float riverWidth(float z){return 1.70+.29*sin(z*.35+1.1)+.19*cos(z*.72);}
+float poolBend(float z){return smoothstep(-3.95,-1.38,z);}
+float riverCenter(float z){return .96*sin(z*.285)+.36*sin(z*.69+1.2)+poolBend(z)*(.31-.18*smoothstep(-.8,1.42,z));}
+float riverWidth(float z){return 1.70+.29*sin(z*.35+1.1)+.19*cos(z*.72)+.74*poolBend(z);}
 float islandEdge(vec2 p){
   return (1.-length(vec2((p.x+.42)/8.4,(p.y+.48)/8.04)))*8.
     +2.15*smoothstep(-.5,2.,p.x)*smoothstep(4.8,7.,-p.y)+.95*smoothstep(5.,8.,-p.x)+.47*sin(p.x*.67+p.y*.52)+.21*cos(p.x*1.23-p.y*.63);
@@ -61,8 +64,11 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(positionWorld,1.);
 }`;
 const smooth = T.MathUtils.smoothstep;
-const riverCenter = (z: number)=>.96*Math.sin(z*.285)+.36*Math.sin(z*.69+1.2);
-const riverWidth = (z: number)=>1.70+.29*Math.sin(z*.35+1.1)+.19*Math.cos(z*.72);
+// Match the shoreline distance field in noiseGLSL. Open the bend on
+// the workshop side while keeping both bridge abutments above water.
+const poolBend=(z:number)=>smooth(z,-3.95,-1.38);
+const riverCenter = (z: number)=>.96*Math.sin(z*.285)+.36*Math.sin(z*.69+1.2)+poolBend(z)*(.31-.18*smooth(z,-.8,1.42));
+const riverWidth = (z: number)=>1.70+.29*Math.sin(z*.35+1.1)+.19*Math.cos(z*.72)+.74*poolBend(z);
 const islandEdge = (x: number,z: number)=>(1-Math.hypot((x+.42)/8.4,(z+.48)/8.04))*8
   +2.15*smooth(x,-.5,2)*smooth(-z,4.8,7)+.95*smooth(-x,5,8)+.47*Math.sin(x*.67+z*.52)+.21*Math.cos(x*1.23-z*.63);
 function innerBank(x: number,z: number){
@@ -94,7 +100,8 @@ function lift(x: number,z: number) {
     const shelf=smooth(x,.62,1.72)*(1-smooth(x,5.32,6.15))*smooth(-z,3.7,4.48)*(1-smooth(-z,7.46,8.58));
     const bankLevel=T.MathUtils.lerp(T.MathUtils.lerp(wild,Math.min(wild,.195+.04*Math.sin(3*x+z)),shore),.524,shelf);
     const blend=1-smooth(trailDistance(x,z),.07,.86);
-    return landing(x,z,T.MathUtils.lerp(bankLevel,apron,blend));
+    const y=landing(x,z,T.MathUtils.lerp(bankLevel,apron,blend));
+    return T.MathUtils.lerp(.555,y,smooth(workshopBase(x,z),0,.33));
   }
   return landing(x,z,T.MathUtils.lerp(inLibrary(x,z)?Math.min(.28,wild):wild,.34+.036*Math.cos(z*1.25),verge));
 }
@@ -170,13 +177,16 @@ ${filmGrade}
 uniform vec4 bridgeEnds;
 uniform vec3 rings[5];
 uniform vec4 fishPose[3];
-uniform sampler2D fishImage;
-uniform bool fishAirborne;
+uniform mat4 mirrorVP;
+uniform sampler2D reflectedDepth, movingImage, movingDepth;
 uniform sampler2D substrate, reflected, floorDepth;
 uniform mat4 unproject;
 uniform vec2 screenSize;
 ${noiseGLSL}
 ${poolWaves}
+${poolLight}
+${seaHorizon}
+${openSea}
 float lightNet(vec2 p){
   vec2 q=p+vec2(sin(p.y*2.7+time*.65),cos(p.x*2.5-time*.72))*.33;
   float s=sin(q.x*7.+sin(q.y*2.2))+sin(q.y*7.1+sin(q.x*2.5));
@@ -188,13 +198,28 @@ void main(){
   if(d>.78)discard;
   float depth=1.-smoothstep(-2.16,.38,d);
   float ocean=1.-smoothstep(-6.7,-.5,islandEdge(p));
-  vec3 n=waveNormal(p);
   vec3 eye=normalize(cameraPosition-positionWorld);
-  n.xz+=vec2(noise(p*vec2(12.,19.)+time*.5)-.5,noise(p*vec2(10.,24.)-time*.45)-.5)*.086;
+  float viewDistance=length(cameraPosition-positionWorld);
+  float offshore=ocean*smoothstep(12.,25.,length(p));
+  vec3 sea=vec3(0.);
+  if(offshore>0.)sea=openWater(p,eye,viewDistance);
+  if(offshore>=1.){
+    gl_FragColor=vec4(sea,1.);
+    #include <colorspace_fragment>
+    return;
+  }
+  vec3 n=waveNormal(p);
+  float calm=studio?1.-ocean:0.;
+  n.xz*=mix(.55,1.,ocean)*(1.-.39*calm);
+  n.xz+=vec2(noise(p*vec2(12.,19.)+time*.5)-.5,noise(p*vec2(10.,24.)-time*.45)-.5)*mix(.045,.027,calm);
+  if(calm>.01)n.xz+=(contactSlope(p)+windSlope(p))*calm;
   for(int i=0;i<5;i++)n.xz+=rippleSlope(p,rings[i]);
   n=normalize(n);
 
-  vec2 uv=clamp(gl_FragCoord.xy/screenSize+n.xz*(.003+depth*.014),vec2(.002),vec2(.998));
+  vec2 screen=gl_FragCoord.xy/screenSize;
+  // Project the normal onto camera right/up, including when orbiting.
+  vec2 bend=mix(n.xz,(mat3(viewMatrix)*vec3(n.x,0.,n.z)).xy,calm);
+  vec2 uv=clamp(screen+bend*(.003+depth*.014),vec2(.002),vec2(.998));
   float z=texture2D(floorDepth,uv).r;
   if(z<gl_FragCoord.z){
     uv=gl_FragCoord.xy/screenSize;
@@ -205,11 +230,24 @@ void main(){
   float column=clamp(positionWorld.y-floorPos.y,0.,1.4);
   vec2 bed=floorPos.xz+column*sun.xz*.48;
   vec3 refracted=texture2D(substrate,uv).rgb;
+  float direct=calm>.01?poolSun(positionWorld):1.;
   vec2 lightField=mix(p+n.xz*.11,bed,.31);
   float caustics=lightNet(lightField*1.29)*.55+lightNet(lightField*2.53+.84)*.24;
   vec3 absorption=exp(-vec3(4.4,1.82,1.49)*(column+.08));
   vec3 shallows=refracted*absorption+vec3(.002,.39,.36)*(1.-absorption);
   shallows+=vec3(1.,1.06,.64)*caustics*exp(-1.78*column);
+  if(studio){
+    // Red attenuates first. Keep the warm stone visible through the first
+    // few centimetres, then transition through jade to deeper turquoise.
+    float travel=column*mix(1.28,1.,eye.y);
+    vec3 clear=exp(-vec3(3.48,1.27,1.05)*travel);
+    vec3 scatter=mix(vec3(.012,.45,.38),vec3(.003,.31,.365),smoothstep(.12,.74,column));
+    vec3 bottom=refracted*clear+scatter*(1.-clear);
+    float net=bedLight(bed+.06*n.xz);
+    float focus=smoothstep(.008,.11,column)*exp(-1.36*column);
+    bottom+=vec3(.46,.61,.38)*net*focus*direct*(.19+.64*noise(bed*3.1+time*.21));
+    shallows=mix(shallows,bottom,calm);
+  }
   // Trace the light from the refracted riverbed up to each fish. Broaden
   // the penumbra as the body moves farther from the bottom.
   if(length(p-vec2(0.,-.7))<3.5){
@@ -232,34 +270,55 @@ void main(){
   vec3 mirror=reflect(-eye,n);
   vec3 reflection=mix(vec3(.48,.68,.72),vec3(.17,.43,.66),smoothstep(.05,.68,mirror.y));
   reflection+=.14*noise(mirror.xz*7.+mirror.y*2.);
-  vec2 screen=gl_FragCoord.xy/screenSize;
-  vec2 reflectedUv=vec2(screen.x,1.-screen.y)+n.xz*vec2(.096,.24);
-  vec3 shore=texture2D(reflected,clamp(reflectedUv,.002,.998)).rgb;
-  float fishCoverage=0.;
-  if(fishAirborne){
-    // Smaller distortion preserves the silhouette of a nearby reflection.
-    vec2 fishUv=vec2(screen.x,1.-screen.y)+n.xz*vec2(.035,.082);
-    vec4 image=texture2D(fishImage,clamp(fishUv,.002,.998));
-    shore=shore*(1.-image.a)+image.rgb;
-    fishCoverage=image.a;
-  }
+  // Project the actual water point into the reflected camera. Perturb the
+  // reflected ray in world space so waves stay aligned through every turn.
+  vec4 flatClip=mirrorVP*vec4(positionWorld,1.);
+  vec2 flatUv=.5+.5*flatClip.xy/flatClip.w;
+  float travelToShore=mirrorTravel(texture2D(reflectedDepth,flatUv).r,flatClip.w);
+  float travelToActor=mirrorTravel(texture2D(movingDepth,flatUv).r,flatClip.w);
+  float rayLength=mix(1.65,clamp(travelToShore,.035,2.8),calm);
+  vec4 waveClip=mirrorVP*vec4(positionWorld+mirror*rayLength,1.);
+  vec2 offset=.5+.5*waveClip.xy/max(.001,waveClip.w)-flatUv;
+  vec2 edge=min(flatUv,1.-flatUv);
+  offset*=smoothstep(.0,.055,min(edge.x,edge.y));
+  vec2 reflectedUv=clamp(flatUv+offset,.001,.999);
+  vec3 shore=texture2D(reflected,reflectedUv).rgb;
+  // Near subjects have less distance for their reflected rays to diverge.
+  vec4 actorClip=mirrorVP*vec4(positionWorld+mirror*min(travelToActor,.93),1.);
+  vec2 actorOffset=.5+.5*actorClip.xy/max(.001,actorClip.w)-flatUv;
+  vec2 actorUv=clamp(flatUv+mix(offset*.42,actorOffset,calm),.001,.999);
+  vec4 subject=texture2D(movingImage,actorUv);
+  float visible=float(texture2D(movingDepth,actorUv).r<texture2D(reflectedDepth,actorUv).r);
+  shore=mix(shore,subject.rgb,visible*subject.a);
   reflection=mix(shore,reflection,ocean);
   vec2 ripple=p+vec2(sin(4.7*p.y+time)+sin(p.x*3.-time),sin(p.x*5.3+p.y*2.+time))*.076;
   float stripes=noise(ripple*vec2(8.,15.)+vec2(time*.27,time*.92)+1.5*n.xz);
   stripes=.64*stripes+.36*noise(ripple.yx*vec2(20.,12.)+vec2(-time*.47,time*.64));
-  float fresnel=.038+.99*pow(1.-max(0.,dot(eye,n)+.25*(stripes-.52)),2.8);
+  float facing=clamp(dot(eye,n),0.,1.);
+  float fresnel=.035+.965*pow(1.-facing,3.7);
+  float poolReflection=.14+.82*pow(1.-facing,2.15);
+  // A shallow stone close to the surface is a stronger cue than remote sky.
+  float clarity=smoothstep(.015,.45,column);
+  float glass=.037+.87*pow(1.-facing,3.15);
+  poolReflection=mix(poolReflection,glass*(.51+.49*clarity),calm);
+  fresnel=mix(poolReflection,fresnel,ocean);
   color*=.43+.57*smoothstep(.0,.63,depth);
   // Broad occlusion beneath the deck and along the shaded edge of the stream.
   vec2 span=normalize(bridgeEnds.zw-bridgeEnds.xy);
   vec2 delta=p-bridgeEnds.xy;
   float side=abs(dot(delta,vec2(-span.y,span.x)));
   float deckShade=(1.-smoothstep(.48,1.68,side))*step(0.,dot(delta,span))*step(dot(delta,span),length(bridgeEnds.zw-bridgeEnds.xy));
+  float arch=(1.-smoothstep(.54,1.25,side))*smoothstep(-.12,.26,dot(delta,span))*
+    smoothstep(-.12,.26,length(bridgeEnds.zw-bridgeEnds.xy)-dot(delta,span));
+  deckShade=mix(deckShade,arch,calm);
   color*=mix(vec3(1.),vec3(.34,.51,.55),deckShade);
-  reflection*=mix(vec3(1.),vec3(.56,.79,.87),deckShade);
-  fresnel=mix(fresnel,max(fresnel,.47),fishCoverage);
+  color*=mix(vec3(1.),vec3(.55,.68,.73),calm*(1.-direct));
+  reflection*=mix(vec3(1.),vec3(.53,.76,.79),calm*deckShade);
+  color*=1.+.29*calm*(1.-smoothstep(.03,.53,depth));
+  fresnel=max(fresnel,.52*visible*subject.a);
   color=mix(color,reflection,clamp(fresnel,0.,1.));
   color=mix(color,vec3(.009,.40,.68),.44*ocean);
-  float gloss=smoothstep(.68,.88,stripes+.32*n.z);
+  float gloss=smoothstep(.68,.88,stripes+(.32+.63*calm)*n.z);
   color+=vec3(.59,.86,.93)*gloss*(1.-ocean)*(.072+.28*pow(1.-eye.y,2.));
   float spark=pow(max(0.,dot(n,normalize(eye+sun))),185.);
   spark+=smoothstep(.125,.235,dot(n.xz,vec2(.28,-1.)))*smoothstep(.47,.72,noise(p*9.+time*.22));
@@ -267,15 +326,17 @@ void main(){
   float shoreline=d+.22+sin(p.y*.9+p.x*1.3)*.11;
   float foam=smoothstep(.32,.88,noise(p*8.+vec2(0,time*.42)))*exp(-24.*abs(shoreline+wave(p)*1.5));
   float wash=exp(-7.*abs(shoreline+.33+sin(time*.73+p.y*.47)*.10))*smoothstep(.44,.82,noise(p*6.3));
-  color=mix(color,vec3(.66,.87,.76),foam*.45+wash*ocean*.28);
-  color=air(color,length(cameraPosition-positionWorld));
+  color=mix(color,vec3(.66,.87,.76),foam*.45*(1.-.87*calm)+wash*ocean*.28);
+  float shelfFade=ocean*smoothstep(8.,24.,length(p));
+  color*=mix(vec3(1.),vec3(.32,.55,.83),shelfFade);
+  color=air(color,mix(viewDistance,min(viewDistance,23.),shelfFade));
   if(studio){
-    vec3 pool=color*vec3(.79,1.055,1.12)+vec3(.0,.015,.02)*(1.-ocean);
+    vec3 pool=color*vec3(.94,1.015,1.045)+vec3(.0,.006,.009)*(1.-ocean);
     pool=mix(pool,pool*vec3(.73,.91,.96),deckShade*.64);
     pool+=vec3(.98,.87,.68)*spark*(1.-ocean)*.18;
     color=studioPrint(pool,screen);
   }else if(cinematic)color=gradeCove(color*vec3(.965,1.04,1.035),gl_FragCoord.xy/screenSize);
-  gl_FragColor=vec4(color,1.);
+  gl_FragColor=vec4(mix(color,sea,offshore),1.);
   #include <colorspace_fragment>
 }`});
 const sky = new T.ShaderMaterial({
@@ -306,18 +367,18 @@ void main(){
 });
 
 const views = {
+  sunlight: {eye:[-2.75,2.22,-2.65],aim:[-.15,3.11,-4.05]},
   companion: {eye:[0,0,0],aim:[0,0,0]},
   leaf: { eye: [2.28,7.62,-3.24], aim: [2.71,5.65,-5.11] },
   bend: { eye: [-2.84,1.213,1.005], aim: [-2.265,.636,-.028] },
   garden: { eye: [-5.83,.972,1.65], aim: [-5.19,.669,1.16] },
   path: { eye: [-4.18,2.09,4.64], aim: [-1.35,1.02,-3.20] },
-  library: { eye: [-3.28,2.84,2.03], aim: [-6.32,2.25,-1.94] },
+  east: {eye:[.77,2.15,-.67],aim:[5.17,1.91,-.84]},
   treehouse: { eye: [.10,3.83,.39], aim: [3.10,2.29,-6.35] },
-  study: { eye: [2.72,3.76,-5.03], aim: [3.02,3.36,-6.94] },
   shore: { eye: [-1.95,1.31,2.69], aim: [1.19,-.64,-3.94] },
   map: { eye: [7.75,20.0,11.3], aim: [0,0,0] },
 } satisfies Record<string,{eye:[number,number,number];aim:[number,number,number]}>;
-type View = keyof typeof views;
+type View = keyof typeof views | Room;
 const host=document.querySelector<HTMLElement>('#viewport')!;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -327,7 +388,7 @@ function rng(seed: number){
 // A low, continuous cushion beneath the fine tips. Keep paving and landings clear.
 function turfHeight(x:number,z:number){
   const ground=lift(x,z);
-  if(aboveLanding(x,z)||trailDistance(x,z)<.09||atLanding(x,z,.13))return ground;
+  if(workshopBase(x,z)<.08||aboveLanding(x,z)||trailDistance(x,z)<.09||atLanding(x,z,.13))return ground;
   const verge=smooth(Math.abs(x-path(z)),1.21,1.51)*smooth(bank(x,z),-.12,.39);
   const folds=Math.sin(5.1*x+2.7*z)*Math.cos(4.2*z-1.7*x);
   const tufts=Math.sin(9.8*x-3.3*z)*Math.sin(7.8*z+2.6*x);
@@ -381,7 +442,7 @@ function addGrass(scene:T.Scene){
   for(let i=0;i<37000 && written<105000-7;i++){
     const z=-8.5+random()*17, x=-8.4+random()*16.8;
     const d=bank(x,z);
-    if(aboveLanding(x,z)||trailDistance(x,z)<.09||inLibrary(x,z)||atLanding(x,z,.07)||d<-.26+random()*.32 || (Math.abs(z)<6.55&&Math.abs(x-path(z))<1.17+random()*.08)) continue;
+    if(workshopBase(x,z)<.08||aboveLanding(x,z)||trailDistance(x,z)<.09||inLibrary(x,z)||atLanding(x,z,.07)||d<-.26+random()*.32 || (Math.abs(z)<6.55&&Math.abs(x-path(z))<1.17+random()*.08)) continue;
     const patch=.5+.5*Math.sin(x*4+z*2.1)*Math.cos(z*3.7-x);
     const clusterScale=.040+patch*.044+Math.pow(random(),3)*.034;
     const color=random();
@@ -463,6 +524,7 @@ function addShoreStones(scene:T.Scene){
   const stones=new T.InstancedMesh(shape,new T.MeshStandardMaterial({color:0xffffff,roughness:.68,map:groundGrain ??= stoneGrain(),normalMap:relief("stone"),normalScale:new T.Vector2(.57,.57)}),760);
   shoreFinish(stones.material);
   const dummy=new T.Object3D(), tint=new T.Color();
+  const edges:T.Vector3[]=[];
   let placed=0;
   for(let i=0;i<1500 && placed<440;i++){
     const around=i%3===0;
@@ -472,20 +534,24 @@ function addShoreStones(scene:T.Scene){
     const x=around ? -.42+Math.cos(angle)*(7.72+random()*.53)
       : riverCenter(Math.min(z,1.42))+side*(riverWidth(Math.min(z,1.42))-.56+random()*.72);
     const d=bank(x,z);
-    if(trailDistance(x,z)<.21||atLanding(x,z,.08)||d<-.55 || d>.51 || (Math.abs(z)<6.4 && Math.abs(x-path(z))<1.19)) continue;
+    if(workshopBase(x,z)<.08||trailDistance(x,z)<.21||atLanding(x,z,.08)||d<-.55 || d>.51 || (Math.abs(z)<6.4 && Math.abs(x-path(z))<1.19)) continue;
     const radius=.044+Math.pow(random(),2.4)*.254;
     rootAt(x,z,radius*1.85);
     dummy.position.set(x,lift(x,z)-radius*.06,z);
     dummy.scale.set(radius*(1+random()*.52),radius*(.42+random()*.35),radius*(.73+random()*.45));
     dummy.rotation.set(random()*.2,random()*6.28,random()*.25);
     dummy.updateMatrix();
+    const h=(poolLevel-dummy.position.y)/dummy.scale.y;
+    if(Math.abs(h)<.94 && radius>.09 && z>-3.5 && z<2.3 && Math.abs(x)<3.6){
+      edges.push(new T.Vector3(x,z,Math.sqrt(1-h*h)*Math.sqrt(dummy.scale.x*dummy.scale.z)));
+    }
     tint.setHSL(.065+random()*.068,.15+random()*.15,.52+random()*.22);
     stones.setMatrixAt(placed,dummy.matrix);
     stones.setColorAt(placed++,tint);
   }
   for (let i=0;i<420 && placed<630;i++){
     const z=-7.8+random()*12.5;
-    const x=riverCenter(Math.min(z,1.42))+(random()-.5)*4.0;
+    const x=riverCenter(Math.min(z,1.42))+(random()-.5)*2*riverWidth(Math.min(z,1.42));
     const d=bank(x,z);
     if(d>-.44 || d< -1.49) continue;
     const size=.044+Math.pow(random(),1.6)*.205;
@@ -500,6 +566,7 @@ function addShoreStones(scene:T.Scene){
   }
   stones.count=placed;
   scene.add(stones);
+  return edges.sort((a,b)=>b.z-a.z);
 }
 
 function addMossBank(scene:T.Scene){
@@ -534,7 +601,7 @@ function addMossBank(scene:T.Scene){
     const z=-7.07+random()*12.23;
     const sign=random()<.5?-1:1;
     const x=riverCenter(Math.min(z,1.42))+sign*(riverWidth(Math.min(z,1.42))+-.22+random()*.55);
-    if(trailDistance(x,z)<.23||atLanding(x,z,.18)||bank(x,z)<-.10 || bank(x,z)>1.0 || Math.abs(x-path(z))<1.39) continue;
+    if(workshopBase(x,z)<.08||trailDistance(x,z)<.23||atLanding(x,z,.18)||bank(x,z)<-.10 || bank(x,z)>1.0 || Math.abs(x-path(z))<1.39) continue;
     const radius=.085+Math.pow(random(),1.8)*.30;
     rootAt(x,z,radius*1.85);
     dummy.position.set(x,lift(x,z)-radius*.08,z);
@@ -563,7 +630,9 @@ async function start(){
   const scene=new T.Scene();
   const islandFog=new T.FogExp2('#bbe0ff',.018);
   scene.fog=islandFog;
-  const fill=coveLight(scene,sun);
+  const fill=coveLight(scene,originalSun);
+  const originalSky=scene.environment;
+  let morningSky:T.DataTexture|undefined;
   const light=new T.DirectionalLight('#fff1db',3.89);
   light.position.copy(sun).multiplyScalar(30);
   light.castShadow=true;
@@ -585,29 +654,40 @@ async function start(){
   addKerb(scene,lift,bank,path);
   addPaving(scene,lift,bank,path,groundGrain,true);
   addKerb(scene,lift,bank,path,true);
-  const water=new T.Mesh(new T.PlaneGeometry(200,200).rotateX(-Math.PI*.5),waterMaterial);
-  water.position.y=-.12;
+  const water=new T.Mesh(new T.PlaneGeometry(350,350).rotateX(-Math.PI*.5),waterMaterial);
+  water.position.y=poolLevel;
   const camera=new T.PerspectiveCamera(52,1,.08,180);
   const clock={value:0};
-  const {scene:composite,target:refractedView,focus,sunDepth,closeLens}=createLandscapePass(camera,clock,cinematic,light.shadow.matrix);
+  const {scene:composite,target:refractedView,soles,focus,sunDepth,closeLens}=createLandscapePass(camera,clock,cinematic,light.shadow.matrix);
   waterMaterial.uniforms.substrate.value=refractedView.texture;
   waterMaterial.uniforms.floorDepth.value=refractedView.depthTexture;
   // Keep the cached terrain depth for the translucent fish below the surface.
   water.renderOrder=-1;
   waterMaterial.depthWrite=false;
   composite.add(water);
-  addShoreStones(scene);
+  const rockEdges=addShoreStones(scene);
   const turf=addGrass(scene);
   addMossBank(scene);
   addVerge(scene,lift,bank,path,rng(535));
-  const flowers=addGarden(scene,lift,bank,path);
+  const {flowers,padEdges}=addGarden(scene,lift,bank,path);
+  const contacts=[...padEdges,...rockEdges].slice(0,10);
+  while(contacts.length<10)contacts.push(new T.Vector3());
+  Object.assign(waterMaterial.uniforms,{
+    contacts:{value:contacts},mirrorRange:{value:new T.Vector2(camera.near,camera.far)},
+    waterSunDepth:sunDepth,waterSunMatrix:{value:light.shadow.matrix}
+  });
   plantBend(scene,turfHeight,path,groundGrain,rng(4711));
   addBridge(scene,groundGrain);
   addLibrary(scene);
+  const workshop=addWorkshop(scene);
+  workshop.show(true);
   if(new URLSearchParams(location.search).has('bake')){
     Object.assign(window,{coveBake:bakeCove(scene,sun,turf,ground).image.data});
     return;
   }
+  const samples=landscapeSamples(renderer.getContext(),matchMedia('(pointer: coarse)').matches);
+  refractedView.samples=samples;
+  host.dataset.samples=String(samples);
   const volume=await readBake() ?? bakeCove(scene,sun,turf,ground);
   const explorer=createExplorer(scene,path,lift);
   const audio=islandAudio();
@@ -624,8 +704,8 @@ async function start(){
     }
   });
 
-  horizon(scene);
-  const stir=windTips(composite,turfHeight);
+  await horizon(scene);
+  const stir=windTips(composite,turfHeight,path);
   stir(0);
   const breeze=addBreeze(composite,scene,lift,flowers,{sunDepth,sunMatrix:{value:light.shadow.matrix}});
   // The moving layer reuses the static sun's shadow texture. A silhouette in
@@ -646,19 +726,29 @@ async function start(){
   const fish=addGoldfish(composite,audio.splash);
   waterMaterial.uniforms.rings={value:[...breeze.rings,...fish.rings]};
   waterMaterial.uniforms.fishPose={value:fish.shadows};
-  waterMaterial.uniforms.fishImage={value:fish.mirror.target.texture};
-  waterMaterial.uniforms.fishAirborne=fish.mirror.active;
+  const movingMirror=movingReflection(composite,[explorer.root,companion.root],[movingSun,movingFill],fish.lead);
   const mirrorCamera=new T.PerspectiveCamera();
-  const mirrorTarget=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType});
-  const cut=new T.Plane(new T.Vector3(0,1,0),.12);
-  waterMaterial.uniforms.reflected.value=mirrorTarget.texture;
+  const mirrorTarget=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1)});
+  const cut=new T.Plane(new T.Vector3(0,1,0),-poolLevel);
+  const mirrorVP=new T.Matrix4();
+  Object.assign(waterMaterial.uniforms,{
+    reflected:{value:mirrorTarget.texture},reflectedDepth:{value:mirrorTarget.depthTexture},
+    movingImage:{value:movingMirror.target.texture},movingDepth:{value:movingMirror.target.depthTexture},
+    mirrorVP:{value:mirrorVP}
+  });
   const controls=new OrbitControls(camera,renderer.domElement);
   controls.enableDamping=true;
   controls.enablePan=false;
   controls.minDistance=2.62;
   controls.maxDistance=40;
   controls.minPolarAngle=.73;
-  controls.maxPolarAngle=Math.PI*.471;
+  // Permit an upward angle only on the canopy shortcut. Limit its
+  // zoom so an orbit cannot put the camera below the path.
+  function orbitLimits(sunlight:boolean){
+    controls.maxPolarAngle=sunlight?2.19:Math.PI*.471;
+    controls.maxDistance=sunlight?3.95:40;
+  }
+  orbitLimits(false);
   const eye=new T.Vector3(),aim=new T.Vector3();
   let dirty=true;
   let transition=false;
@@ -675,7 +765,15 @@ async function start(){
     lightLook(light,fill,scene,cinematic.value);
     // Studio already applies distance haze in the landscape pass.
     islandFog.density=studio.value?0:.018;
-    if(studio.value)studioLighting(light,fill,scene);
+    sun.copy(studio.value?studioSun:originalSun);
+    light.position.copy(sun).multiplyScalar(30);
+    movingSun.position.copy(light.position);
+    if(studio.value){
+      studioLighting(light,fill,scene);
+      morningSky??=covePanorama(studioSun);
+      scene.environment=morningSky;
+    }else scene.environment=originalSky;
+    composite.environment=scene.environment;
     movingSun.color.copy(light.color);
     movingSun.intensity=light.intensity;
     movingFill.color.copy(fill.color);
@@ -699,17 +797,25 @@ async function start(){
   }
   const visit=explorer.visit;
   const stand=document.querySelector<HTMLButtonElement>('#stand')!;
-  const studyCompanion=studySpot(.59,.86,1.26);
-  let studyArmed=true;
-  const readingPosition=readingSpot(-.76,1.11,.03);
+  const buildButton=document.querySelector<HTMLButtonElement>('#build')!;
+  function activityControls(){
+    stand.hidden=!visit.isActive();
+    stand.textContent=visit.activity.seat?'Stand up':'Leave';
+    buildButton.hidden=stand.hidden||visit.room!=='workshop';
+    if(visit.room==='workshop')buildButton.textContent=workshop.show(buildButton.hidden);
+  }
+  buildButton.onclick=()=>{
+    buildButton.textContent=workshop.advance();
+    renderer.shadowMap.needsUpdate=dirty=true;
+  };
   let afterVisit:View='path';
-  function leaveSeat(next:View=visit.room==='study'?'treehouse':'path'){
+  function leaveActivity(next:View=visit.activity.returnView){
     movement.reset();
     afterVisit=next;
     visit.leave();
-    stand.hidden=true;
+    activityControls();
   }
-  stand.onclick=()=>leaveSeat();
+  stand.onclick=()=>leaveActivity();
   const movement=walkingInput(document.querySelector<HTMLElement>('#stick')!);
   let following=false,steering=false;
   function stopManual(){
@@ -717,18 +823,33 @@ async function start(){
     if(steering){explorer.stop();dirty=true;}
     steering=following=false;
   }
-  let leafView=false;
+  let leafView=false,sunView=false;
   function setView(view: View, animate: boolean,atDoor=false){
     if(visit.phase!=='outside'&&view!==visit.room){
-      if(visit.phase==='seated')leaveSeat(view);
+      if(visit.phase==='active')leaveActivity(view);
       return;
     }
     stopManual();
+    sunView=view==='sunlight';
+    orbitLimits(sunView);
     leafView=view==='leaf';
     selectLens(view==='bend'||view==='leaf');
     controls.minDistance=.83;
-    eye.set(...views[view].eye);
-    aim.set(...views[view].aim);
+    if(isRoom(view)){
+      if(visit.phase==='outside'){
+        if(!atDoor&&view==='study')explorer.goToBalcony();
+        if(!atDoor&&view==='workshop')explorer.goToWorkshop();
+        visit.start(view,atDoor,!animate||motion.matches);
+        controls.enabled=false;
+        activityControls();
+        renderer.shadowMap.needsUpdate=true;
+      }
+      eye.copy(activities[view].eye);
+      aim.copy(activities[view].aim);
+    }else{
+      eye.set(...views[view].eye);
+      aim.set(...views[view].aim);
+    }
     if(view==='companion'){
       const portrait=host.clientWidth/host.clientHeight<.82;
       aim.copy(explorer.root.position).add(new T.Vector3(portrait?.29:.39,.84,-.05));
@@ -741,28 +862,7 @@ async function start(){
     if(view==='bend'||view==='leaf'){
       eye.sub(aim).multiplyScalar(Math.max(1,.76*host.clientHeight/host.clientWidth)).add(aim);
     }
-    if(view==='library'){
-      if(visit.phase==='outside'){
-        visit.start('library',atDoor,!animate||motion.matches);
-        controls.enabled=false;
-        stand.hidden=!visit.isSeated();
-      }
-      aim.copy(readingSpot(.21,.68,-.19));
-      eye.copy(readingSpot(-.32,1.23,1.92));
-    }
-    if(view==='study'){
-      if(visit.phase==='outside'){
-        if(!atDoor)explorer.goToBalcony();
-        studyArmed=false;
-        visit.start('study',true,!animate||motion.matches);
-        controls.enabled=false;
-        stand.hidden=!visit.isSeated();
-        renderer.shadowMap.needsUpdate=true;
-      }
-      eye.copy(studySpot(.38,1.17,1.16));
-      aim.copy(studySpot(-.115,.72,.015));
-    }
-    if(view==='library'||view==='treehouse'||view==='study'){
+    if(isRoom(view)||view==='treehouse'){
       const distance=Math.max(1, .88*host.clientHeight/host.clientWidth);
       eye.sub(aim).multiplyScalar(distance).add(aim);
     }
@@ -772,8 +872,12 @@ async function start(){
     startAim.copy(controls.target);
     elapsed=0;
     duration=T.MathUtils.clamp(.68+.074*startEye.distanceTo(eye),.74,1.9);
-    if(!transition){
-      controls.minDistance=(view==='study'||view==='library'||view==='companion'||view==='garden'||view==='bend')?.83:2.62;
+    // Do not snap a distant starting camera into the close orbit during a flight.
+    if(transition){
+      controls.maxDistance=40;
+      controls.maxPolarAngle=2.19;
+    }else{
+      controls.minDistance=(isRoom(view)||view==='companion'||view==='garden'||view==='bend')?.83:2.62;
       camera.position.copy(eye);controls.target.copy(aim);controls.update();
     }
     dirty=true;
@@ -781,9 +885,10 @@ async function start(){
       button.setAttribute('aria-pressed',String(button.dataset.view===view));
     }
   }
-  controls.addEventListener('start',()=>{leafView=false;transition=false;});
+  controls.addEventListener('start',()=>{leafView=false;if(transition)orbitLimits(sunView);transition=false;});
   controls.addEventListener('change',()=>{dirty=true;});
-  setView(params.has('study')?'study':params.has('companion')?'companion':params.has('leaf')?'leaf':params.has('bend')?'bend':params.has('garden')?'garden':new URLSearchParams(location.search).has('treehouse')?'treehouse':new URLSearchParams(location.search).has('library')?'library':'path',false);
+  const initial=(Object.keys({...views,...activities}) as View[]).find(key=>params.has(key))??'path';
+  setView(initial,false);
   const toggle=document.querySelector<HTMLButtonElement>('#water')!;
   let paused=motion.matches;
   function renderToggle(){
@@ -805,11 +910,8 @@ async function start(){
     if(!width || !height) return;
     camera.aspect=width/height;
     camera.fov=camera.aspect<.82?64:60;
-    if(document.querySelector('[data-view="path"][aria-pressed="true"]'))setView('path',false);
-    if(document.querySelector('[data-view=treehouse][aria-pressed=true]'))setView('treehouse',false);
-    if(document.querySelector('[data-view=study][aria-pressed=true]'))setView('study',false);
-    if(document.querySelector('[data-view=library][aria-pressed=true]'))setView('library',false);
-    if(document.querySelector('[data-view=bend][aria-pressed=true]'))setView('bend',false);
+    const selected=document.querySelector<HTMLElement>('[data-view][aria-pressed=true]')?.dataset.view;
+    if(selected&&(isRoom(selected)||selected==='path'||selected==='treehouse'||selected==='bend'))setView(selected,false);
     if(leafView)setView('leaf',false);
     camera.updateProjectionMatrix();
     resizeBuffers(width,height);
@@ -822,8 +924,9 @@ async function start(){
     renderer.setDrawingBufferSize(width,height,ratio);
     host.dataset.quality=['full','balanced','light'][budget.level];
     const pixels=renderer.getDrawingBufferSize(waterMaterial.uniforms.screenSize.value);
-    mirrorTarget.setSize(Math.ceil(pixels.x*.55),Math.ceil(pixels.y*.55));
-    fish.mirror.target.setSize(mirrorTarget.width,mirrorTarget.height);
+    const mirrorScale=touch?.6:.8;
+    mirrorTarget.setSize(Math.ceil(pixels.x*mirrorScale),Math.ceil(pixels.y*mirrorScale));
+    movingMirror.target.setSize(Math.ceil(pixels.x*.5),Math.ceil(pixels.y*.5));
     refractedView.setSize(pixels.x,pixels.y);
     dirty=true;
   }
@@ -839,8 +942,8 @@ async function start(){
     previous=now;
     const input=movement.input;
     if(visit.phase!=='outside'){
-      if(visit.phase==='seated'){
-        if(input.lengthSq()>0)leaveSeat();
+      if(visit.phase==='active'){
+        if(input.lengthSq()>0)leaveActivity();
       }else{
         const approaching=visit.phase==='approach';
         const previousPoint=explorer.root.position.clone();
@@ -852,11 +955,11 @@ async function start(){
           const shift=explorer.root.position.clone().sub(previousPoint);
           camera.position.add(shift);
           controls.target.add(shift);
-          if(phase==='enter')setView('library',true);
+          if(phase==='enter')setView(visit.room,true);
         }
-        if(phase==='seated'){
+        if(phase==='active'){
           movement.reset();
-          stand.hidden=false;
+          activityControls();
         }else if(phase==='outside'){
           controls.enabled=true;
           setView(afterVisit,true);
@@ -866,6 +969,7 @@ async function start(){
     }else if(input.lengthSq()>0&&dt>0){
       if(!steering){
         steering=true;
+        orbitLimits(false);
         transition=leafView=false;
         selectLens(false);
         document.querySelectorAll('[data-view]').forEach(btn=>btn.setAttribute('aria-pressed','false'));
@@ -875,17 +979,8 @@ async function start(){
       const before=explorer.root.position.clone();
       explorer.steer(step,dt);
       const here=explorer.root.position;
-      // Re-arm only after leaving the balcony, so standing up does not
-      // immediately start another visit on the same patch of floor.
-      if(!explorer.nearStudy())studyArmed=true;
-      else if(studyArmed){
-        setView('study',true,true);
-        return;
-      }
-      if(here.x< -4.46 && here.z> -1.67 && here.z<-.27 && step.x<-.001){
-        setView('library',true,true);
-        return;
-      }
+      const destination=visit.nearby(step,explorer.nearStudy());
+      if(destination){setView(destination,true,true);return;}
       if(!following){
         const offset=camera.position.clone().sub(controls.target);
         offset.setLength(T.MathUtils.clamp(offset.length(),2.8,4.1));
@@ -921,18 +1016,21 @@ async function start(){
         controls.target.lerp(aim,ease);
         transition=camera.position.distanceToSquared(eye)>.00005;
       }
-      if(!transition)controls.minDistance=eye.distanceTo(aim)<2.62?.83:2.62;
+      if(!transition){
+        orbitLimits(sunView);
+        controls.minDistance=eye.distanceTo(aim)<2.62?.83:2.62;
+      }
       dirty=true;
     }
-    if(visit.phase==='sit'||visit.phase==='seated'){
+    if(visit.phase==='settle'||visit.phase==='active'){
       transition=false;
       camera.position.copy(eye);
       controls.target.copy(aim);
       camera.lookAt(aim);
     }else controls.update();
     const feet=explorer.root.position;
-    audio.update(feet,nearBridge(feet.x,feet.z),inLibrary(feet.x,feet.z),
-      visit.phase==="sit"||visit.phase==="seated"||visit.phase==="stand");
+    audio.update(feet,nearBridge(feet.x,feet.z),inLibrary(feet.x,feet.z)||workshopBase(feet.x,feet.z)<0,
+      visit.phase==='settle'||visit.phase==='active'||visit.phase==='release');
     if (paused && !dirty) return;
     const focalDistance=camera.position.distanceTo(controls.target);
     focus.value=dirty && !motion.matches && transition
@@ -947,10 +1045,8 @@ async function start(){
       renderer.render(scene,camera);
       sunDepth.value=light.shadow.map!.depthTexture;
       waterMaterial.uniforms.unproject.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
-      mirrorCamera.copy(camera);
-      mirrorCamera.position.y=-.24-camera.position.y;
-      mirrorCamera.up.set(0,1,0);
-      mirrorCamera.lookAt(controls.target.x,-.24-controls.target.y,controls.target.z);
+      reflectView(camera,mirrorCamera);
+      mirrorVP.multiplyMatrices(mirrorCamera.projectionMatrix,mirrorCamera.matrixWorldInverse);
       skyMesh.position.copy(mirrorCamera.position);
       renderer.clippingPlanes=[cut];
       renderer.setRenderTarget(mirrorTarget);
@@ -965,12 +1061,13 @@ async function start(){
       stir(clock.value);
       breeze.update(clock.value);
       fish.update(clock.value);
-      if(!steering&&(visit.phase==='outside'||visit.phase==='seated'))explorer.idle(clock.value);
+      if(!steering&&(visit.phase==='outside'||visit.phase==='active'))explorer.idle(clock.value);
       waterMaterial.uniforms.time.value=clock.value*.47;
     }
     companion.update(explorer.root.position,controls.getAzimuthalAngle(),clock.value,dt,paused,camera.aspect<.82,camera.position,
-      visit.phase!=='outside'&&visit.phase!=='approach'?(visit.room==='study'?studyCompanion:readingPosition):undefined);
-    fish.mirror.render(renderer,mirrorCamera,cut);
+      visit.phase!=='outside'&&visit.phase!=='approach'?visit.activity.companion:undefined);
+    if(studio.value)explorer.updateSoles(soles);
+    movingMirror.render(renderer,mirrorCamera,cut);
     renderer.render(composite,camera);
     dirty=false;
   });

@@ -1,12 +1,15 @@
 import {cedarSheet} from './wood-grain';
 import * as T from 'three';
 
-// Cross-light the bridge from the right, clearing the crown at its far end.
-// The sky, reflections, shadow camera and baked light use this same vector.
-export const sunlight=new T.Vector3(.87,1.06,.14).normalize();
+export const originalSun=new T.Vector3(.87,1.06,.14).normalize();
+// Art-directed 8:30 AM. Keep the azimuth and lower the sun to 34 degrees.
+// Studio's Cycles lamp in studio/bake.py uses the same world direction.
+export const studioSun=new T.Vector3(.996,.6745,-.09).normalize();
+// Keep this reference stable for foliage, water and sky uniforms.
+export const sunlight=originalSun.clone();
 
 // A radiance panorama for the material lighting. The visible sky stays procedural.
-export function coveLight(scene:T.Scene,sun:T.Vector3){
+export function covePanorama(sun:T.Vector3){
   const width=256,height=128, pixels=new Float32Array(width*height*4);
   const v=new T.Vector3();
   const horizon=new T.Color(.51,.64,.81),zenith=new T.Color(.24,.42,.8);
@@ -29,7 +32,11 @@ export function coveLight(scene:T.Scene,sun:T.Vector3){
   const panorama=new T.DataTexture(pixels,width,height,T.RGBAFormat,T.FloatType);
   panorama.mapping=T.EquirectangularReflectionMapping;
   panorama.needsUpdate=true;
-  scene.environment=panorama;
+  return panorama;
+}
+
+export function coveLight(scene:T.Scene,sun:T.Vector3){
+  scene.environment=covePanorama(sun);
   scene.environmentIntensity=.61;
   const fill=new T.DirectionalLight('#ffeddf',.94);
   fill.position.set(-3,2,4);
@@ -93,6 +100,8 @@ export function woodFinish(color:string,kind:'timber'|'bark'){
     normalMap:grain,normalScale:new T.Vector2(bark?.39:.22,.18),
     clearcoatNormalMap:grain,clearcoatNormalScale:new T.Vector2(.095,.05)
   });
+  material.userData.satin=!bark;
+  material.userData.studioHeight=bark?'.014*fibres.g+.012*ring':'.006*fibres.g+.004*ring';
   material.customProgramCacheKey=()=> 'cove-wood-'+kind;
   material.onBeforeCompile=shader=>{
     const coord=bark?'vec3(uv,0.)':'position';
@@ -117,6 +126,11 @@ export function woodFinish(color:string,kind:'timber'|'bark'){
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
         roughnessFactor+=.51*(.91-fibres.g);
+        if(studio){
+          float pore=clamp(.915-fibres.g,-.08,.19);
+          roughnessFactor+=.045+.73*pore;
+          diffuseColor.rgb*=1.-vec3(.42,.64,.8)*pore;
+        }
       `);
   };
   return material;

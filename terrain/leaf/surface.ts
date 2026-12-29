@@ -1,3 +1,4 @@
+import {thinSurface} from '../studio/transmission';
 import * as T from 'three';
 import {sunlight} from '../daylight';
 
@@ -98,5 +99,5 @@ export function leafSurface(){
       outgoingLight+=scatter*(.055+.19*edge+.12*thin+max(0.,-incidence)*(.19+.36*thin));
       #include <opaque_fragment>`);
   };
-  return mat;
+  return thinSurface(mat,'thin');
 }

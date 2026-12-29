@@ -1,3 +1,4 @@
+import {thinSurface} from './studio/transmission';
 import {mossNap} from './verge';
 import {trailDistance} from './trail';
 import {rootAt} from './grass-pile';
@@ -69,7 +70,8 @@ function placement(position: T.Vector3, scale: [number,number,number], color: st
 }
 function tube(scene:T.Scene, points:T.Vector3[], radius:number, material:T.Material,segments=16) {
   const curve=new T.CatmullRomCurve3(points);
-  const sides=radius>.012?14:9;
+  const sides=radius>.025?22:radius>.012?16:9;
+  if(radius>.01&&points.length>=5)segments=Math.max(segments,40);
   const geo=new T.TubeGeometry(curve,segments,radius,sides,false);
   if(radius>.025){
     const pos=geo.attributes.position;
@@ -225,9 +227,9 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
     }
     rosette(root,size*.38);
   }
-  fern(at(-1.91,1.24),.64);
+  fern(at(-2.36,1.24),.49);
   // Broad foreground blades frame the path without covering the walking route.
-  for(const [x,z,s] of [[-5.11,2.69,.58],[-5.30,2.52,.75],[-1.76,2.49,.73]]){
+  for(const [x,z,s] of [[-5.11,2.69,.58],[-5.30,2.52,.75],[-2.24,2.49,.46]]){
     if(bank(x,z)>.05 && Math.abs(x-path(z))>1.22){
       for(let i=0;i<6;i++)addLeaf(at(x,z),2.4*i,.7+.12*i,s*(1-.052*i),s*.49,['#539c61','#93b447','#6eba80'][i%3]);
     }
@@ -249,7 +251,7 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
     else if(kind===1) bellClump(root,size);
     else daisyPatch(root,size);
   }
-  for(const [x,z,size] of [[3.61,1.56,1.02],[3.44,-1.44,1.25],[5.84,-4.36,.8],[-5.83,-3.47,1.5],[-5.25,-1.85,1.03],[-2.75,-4.74,1.14],[-5.21,4.12,.85],[1.73,4.99,1.12]]){
+  for(const [x,z,size] of [[4.31,1.76,.92],[3.44,-1.44,1.25],[5.84,-4.36,.8],[-5.83,-3.47,1.5],[-5.25,-1.85,1.03],[-2.75,-4.74,1.14],[-5.21,4.12,.85],[1.73,4.99,1.12]]){
     if(trailDistance(x,z)>.27&&!inLibrary(x,z)&&bank(x,z)>.23 && Math.abs(x-path(z))>1.35){
       const root=at(x,z);
       if([-5.25,3.44,2.72,-5.83].includes(x)){
@@ -258,7 +260,7 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
       addMoss(originOf(root,.28,0,.2),size*.27,'#8da43d');
     }
   }
-  for(const [x,z,size] of [[2.30,2.09,.79],[2.61,.25,.64],[3.74,-1.24,.71],[1.89,-3.44,.65],[5.83,-4.03,.45],[-5.2,3.25,.58]]){
+  for(const [x,z,size] of [[2.30,2.09,.79],[2.61,.25,.64],[3.28,-1.24,.37],[1.89,-3.44,.65],[5.83,-4.03,.45],[-5.2,3.25,.58]]){
     if(trailDistance(x,z)>.44&&!nearBridge(x,z,.3)&&bank(x,z)>.02){
       const root=at(x,z);
       fern(root,size);
@@ -267,11 +269,11 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
       addMoss(originOf(root,.3,0,.17),size*.46,'#6e852c');
     }
   }
-  for(const [x,z,size] of [[-.12,-.64,.27],[.22,-1.04,.24],[.30,-.53,.18],[.68,-.92,.17]]){
+  for(const [x,z,size] of [[.42,-.53,.29],[.95,-.65,.31]]){
     if(!nearBridge(x,z,.21)&&bank(x,z)<-.42){
       const base=new T.Vector3(x,-.10,z);
       pads.push(placement(base,[size,.017,size*.83],'#8aab48',new T.Quaternion().setFromAxisAngle(up,x*6.1)));
-      if(z===-1.04) {
+      if(x===.95) {
         for(let i=0;i<15;i++){
           const angle=i*2.4;
           const tilt=i<9?.45:.97;
@@ -305,13 +307,14 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
   });
   const mounds=pack(scene,new T.SphereGeometry(1,24,16),new T.MeshStandardMaterial({roughness:.96,map:mossMap}),moss);
   if(mounds)mossNap(scene,mounds,random);
-  const foliage=velvet({map:texturedLeaf()});
+  const foliage=thinSurface(velvet({map:texturedLeaf()}),'smoothstep(.1,.49,abs(vMapUv.x-.5))');
   pack(scene,leafGeometry(),foliage,leaves);
   pack(scene,cushion(false),foliage,leaflets);
   blossomTrees(scene,lift);
   pack(scene,smoothBall,matte,calyx);
-  pack(scene,bellPetals(),velvet({vertexColors:true,side:T.DoubleSide,emissive:0xffa314,emissiveIntensity:.13}),bells);
-  pack(scene,smoothBall,matte,petals);
+  const bell=velvet({vertexColors:true,side:T.DoubleSide,emissive:0xffa314,emissiveIntensity:.13});
+  pack(scene,bellPetals(),thinSurface(bell,'.83',true),bells);
+  pack(scene,smoothBall,thinSurface(velvet(),'.78',true),petals);
   pack(scene,smoothBall,matte,centers);
   const padTexture=texture(256,256,ctx=>{
     const gradient=ctx.createRadialGradient(128,128,0,128,128,128);
@@ -329,5 +332,8 @@ export function addGarden(scene:T.Scene, lift:HeightField, bank:HeightField, pat
     }
   });
   pack(scene,new T.CylinderGeometry(1,1,.6,48,1,false,.27,Math.PI*2-.32),new T.MeshStandardMaterial({map:padTexture,roughness:.57}),pads);
-  return centers.map(c=>c.position).filter(p=>p.y>.14);
+  return {
+    flowers:centers.map(c=>c.position).filter(p=>p.y>.14),
+    padEdges:pads.map(p=>new T.Vector3(p.position.x,p.position.z,p.scale.x*.93))
+  };
 }

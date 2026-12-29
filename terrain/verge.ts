@@ -1,3 +1,4 @@
+import {workshopBase} from './workshop';
 import {aboveLanding,trailDistance} from './trail';
 import {rootAt} from './grass-pile';
 import {inLibrary} from './library';
@@ -51,7 +52,7 @@ export function addVerge(scene:T.Scene,lift:Ground,bank:Ground,path:(z:number)=>
   const stem=new T.Object3D(), tint=new T.Color();
   function tuft(x:number,z:number,height:number){
     if(trailDistance(x,z)<.28||inLibrary(x,z)||nearBridge(x,z,.23)||bank(x,z)<.035 || Math.abs(x-path(z))<1.25) return;
-    const clear=aboveLanding(x,z);
+    const clear=aboveLanding(x,z)||workshopBase(x,z)<.2+height*.4;
     if(!clear)rootAt(x,z,height*.67);
     const y=lift(x,z)-.028;
     const hue=.233+.069*random();

@@ -55,9 +55,10 @@ export function shoreFinish(material:T.MeshStandardMaterial){
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <map_fragment>',`
         #include <map_fragment>
-        float damp=0.;
+        float damp=0.,polish=0.;
         if(studio){
           ${sandstone}
+          polish=smoothstep(.69,.98,mineral.g*.62+flour*.38);
           float shore=probePosition.y+.12+.018*(flour-.75)+.012*sin(stoneUV.x*16.);
           damp=1.-smoothstep(.01,.145,shore);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.59,.47),.27);
@@ -65,6 +66,6 @@ export function shoreFinish(material:T.MeshStandardMaterial){
         }`)
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
-        roughnessFactor=mix(roughnessFactor,.24,damp);`);
+        if(studio)roughnessFactor=mix(.68-.23*polish,.215,damp);`);
   };
 }

@@ -1,3 +1,4 @@
+import {thinSurface} from './studio/transmission';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {sunlight} from './daylight';
@@ -22,9 +23,14 @@ function lobe(petal:number|null){
       colors.push(fold,fold*(.48+.52*t),.12+.44*t);
     }else{
       const rib=mid*Math.exp(-u*u*82);
-      const curl=.075*u*u-.16*mid+.095*t*t+.034*rib;
-      p.setXYZ(i,u*(.42+.17*t)+.04*mid,t,curl+.155*v+.048*u*t);
-      const shade=.48+.65*t+.13*rib;
+      // Cup the blade, then roll the margins back. Raised side veins
+      // branch from the rib and fade before they reach the lip.
+      const edge=Math.abs(u);
+      const branch=(t-.19*edge-.11*edge*edge)*5.2;
+      const veins=Math.pow(.5+.5*Math.cos(2*Math.PI*branch),5)*mid*(1-edge);
+      const curl=.125*u*u-.072*u**6-.165*mid+.14*t*t+.038*rib+.012*veins;
+      p.setXYZ(i,u*(.42+.17*t)+.04*mid,t,curl+.185*v+.068*u*t);
+      const shade=.43+.71*t+.14*rib+.09*veins+.1*edge**4;
       colors.push(shade,shade+.06,.83*shade);
     }
     tissue.push(u,t,rim);
@@ -60,7 +66,7 @@ export function satin(petal:boolean){
         #include <color_fragment>
         float across=abs(tissueUV.x), lengthwise=tissueUV.y;
         float thin=smoothstep(.05,.95,tissueUV.z);
-        float phase=${petal?'across*6.+.28*sin(lengthwise*5.)':'(lengthwise-.21*across-.085*across*across)*7.'};
+        float phase=${petal?'across*6.+.28*sin(lengthwise*5.)':'(lengthwise-.19*across-.11*across*across)*5.2'};
         float detail=1.-smoothstep(.08,.48,fwidth(phase));
         float vein=1.-smoothstep(.01,.078+fwidth(phase),abs(fract(phase+.5)-.5));
         float rib=1.-smoothstep(.012,.065+fwidth(across),across);
@@ -78,5 +84,5 @@ export function satin(petal:boolean){
         outgoingLight+=vec3(1.,.91,.66)*(.093*edge+.09*thin*max(0.,nl));
         #include <opaque_fragment>`);
   };
-  return mat;
+  return thinSurface(mat,'thin*(1.-.38*rib)',petal);
 }

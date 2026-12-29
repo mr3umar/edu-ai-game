@@ -17,4 +17,4 @@ Intermediate files go in ../studio-data. Only bounce.png ships with the viewer. 
 
 The terrain also stores ambient visibility in alpha. Cycles traces 62 cm around each receiver and the packer encodes visibility as 0.35 + 0.65 × visibility. The runtime uses it to shade indirect light near the ground. Preserve alpha and leave premultiplication off. To refresh only visibility, append `-- --ao-only` to the Blender command, then pack and rebuild.
 
-The bake excludes the moving explorer, animated water, grass blades and individual moss fibers. It simplifies meshes and uses representative albedos for instanced surfaces. Keep the sun direction in bake.py in sync with daylight.ts. The original cove probe volume still supplies occlusion.
+The bake excludes the moving explorer, animated water, grass blades and individual moss fibers. It simplifies meshes and uses representative albedos for instanced surfaces. Keep the lamp in bake.py aligned with studioSun in daylight.ts. For a Three.js direction (x, y, z), use (-x, z, -y) for the Cycles light ray. The original cove probe volume still supplies occlusion.

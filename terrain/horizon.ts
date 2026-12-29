@@ -1,53 +1,86 @@
 import * as T from 'three';
+import {poolLevel} from './pool-optics';
 
-// Distant scenery only. The shore and navigation stay inside the cove.
-export function horizon(scene:T.Scene){
-  let seed=320;
-  function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-  const stone=new T.SphereGeometry(1,28,20);
-  const p=stone.attributes.position;
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-    const a=Math.atan2(x,z);
-    const ridge=1+.09*Math.cos(6*a+y*.7)+.055*Math.sin(11*a-y*1.1)-.37*y;
-    p.setXYZ(i,x*ridge+.15*y,Math.sign(y)*Math.pow(Math.abs(y),.91),z*ridge);
+type Range = {
+  name:string;
+  // Pixel rows measured from the top of the source painting.
+  top:number;
+  beach:number;
+  bearing:number;
+  span:number;
+  distance:number;
+  height:number;
+};
+
+const north:Range={name:'North',top:85,beach:595,bearing:.093,span:.432,distance:100,height:11.2};
+const ranges:Range[]=[
+  {name:'Twin falls',top:12,beach:372,bearing:1.29,span:.48,distance:118,height:15.8},
+  {name:'Palm cay',top:415,beach:602,bearing:3.08,span:.54,distance:105,height:8.4},
+  {name:'West arch',top:632,beach:946,bearing:-1.52,span:.52,distance:122,height:16.3},
+  {name:'Northwest ridge',top:976,beach:1207,bearing:-.294,span:.635,distance:148,height:15.5}
+];
+
+// Anchor the curved strips in world space. The far ridge overlaps the north
+// shore, giving the pair parallax without rotating either one with the camera.
+function rangeMesh(range:Range,material:T.MeshBasicMaterial,rows:number){
+  const strip=new T.PlaneGeometry(1,1,48,1);
+  const {position,uv}=strip.attributes;
+  const {distance,span,bearing,height,beach,top}=range;
+  for(let i=0;i<position.count;i++){
+    const angle=bearing+(uv.getX(i)-.5)*span;
+    const t=uv.getY(i);
+    uv.setY(i,1-(beach-t*(beach-top))/rows);
+    position.setXYZ(i,distance*Math.sin(angle),poolLevel+t*height,-distance*Math.cos(angle));
   }
-  stone.computeVertexNormals();
-  const basalt=new T.InstancedMesh(stone,new T.MeshStandardMaterial({roughness:.91}),160);
-  const crown=new T.InstancedMesh(new T.SphereGeometry(1,10,8),new T.MeshStandardMaterial({roughness:.96}),1900);
-  basalt.count=crown.count=0;
-  const node=new T.Object3D();
-  function place(set:T.InstancedMesh,x:number,y:number,z:number,w:number,h:number,d:number,c:T.Color){
-    node.position.set(x,y,z);node.scale.set(w,h,d);
-    node.rotation.set(0,rnd()*6.28,.24*rnd()-.12);node.updateMatrix();
-    set.setMatrixAt(set.count,node.matrix);
-    set.setColorAt(set.count++,c);
-  }
-  for(const [cx,cz,scale] of [[-8,-31,.92],[-.65,-37,.48],[13,-35,1.12],[20,-27,.71],[-22,-27,.84],[32,-7,1.06],[28,14,.75],[-27,10,1.15],[2,34,.98]]){
-    for(let i=0;i<15;i++){
-      const t=i/14,a=t*6.28*2.4;
-      const x=cx+Math.cos(a)*t*scale*5.2,z=cz+Math.sin(a)*t*scale*3.3;
-      const w=scale*(.83+rnd()*.72)*(1.35-.6*t);
-      const h=scale*(.6+3.65*(1-t)**1.25)*(.66+rnd()*.36);
-      place(basalt,x,-.22,z,w,h+.2,w*.87,new T.Color().setHSL(.068+rnd()*.04,.28,.53+rnd()*.13));
-      for(let j=0;j<12;j++){
-        const angle=j*2.4,spread=Math.sqrt(rnd())*.77;
-        const size=(.23+rnd()*.21)*w;
-        place(crown,x+w*spread*Math.cos(angle),h*(1-.64*spread*spread),z+w*.86*spread*Math.sin(angle),
-          size,size*(.42+rnd()*.40),size*.92,new T.Color().setHSL(.227+rnd()*.139,.39+rnd()*.25,.22+rnd()*.18));
-      }
-    }
-  }
-  // Low, foliage-covered shelves break up the bases of the taller cliffs.
-  const shelves=new T.InstancedMesh(stone,crown.material,180);
-  shelves.count=0;
-  for(let i=0;i<basalt.count;i++){
-    const m=new T.Matrix4();
-    basalt.getMatrixAt(i,m);
-    const origin=new T.Vector3().setFromMatrixPosition(m);
-    const size=new T.Vector3().setFromMatrixScale(m);
-    place(shelves,origin.x,-.18,origin.z,size.x*1.65,.24+size.y*.33,size.z*1.44,
-      new T.Color().setHSL(.265+rnd()*.07,.47,.27+rnd()*.09));
-  }
-  scene.add(basalt,crown,shelves);
+  const mesh=new T.Mesh(strip,material);
+  mesh.name=range.name;
+  return mesh;
 }
+
+async function paint(scene:T.Scene,url:string,layout:Range[]){
+  const map=await new T.TextureLoader().loadAsync(url);
+  map.colorSpace=T.SRGBColorSpace;
+  map.anisotropy=4;
+  const material=new T.MeshBasicMaterial({map,alphaTest:.46,fog:false});
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec2 airPath;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      airPath=vec2(position.y-(${poolLevel.toFixed(3)}),distance(position,cameraPosition));`);
+    shader.fragmentShader=seaHorizon+'\nvarying vec2 airPath;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float coast=1.-smoothstep(0.,1.45,airPath.x);
+      float haze=smoothstep(95.,155.,airPath.y);
+      outgoingLight=mix(outgoingLight,vec3(.39,.68,.89),.052+.135*haze+.058*coast);
+      // Fade the cropped bottom into the same water seen beyond the ocean mesh.
+      float y=airPath.x+(${poolLevel.toFixed(3)})-cameraPosition.y;
+      vec3 ray=vec3(sqrt(max(.001,airPath.y*airPath.y-y*y)),y,0.);
+      vec3 water=distantSea(ray,vec3(.58,.84,.98));
+      float u=vMapUv.x;
+      float shore=.17+.075*sin(31.*u)+.052*sin(79.*u)+.024*sin(193.*u);
+      float aa=max(.09,fwidth(airPath.x));
+      float beach=smoothstep(shore-aa,shore+.32+aa,airPath.x);
+      outgoingLight=mix(water,outgoingLight,beach);
+      #include <opaque_fragment>`);
+  };
+  for(const range of layout)scene.add(rangeMesh(range,material,map.image.height));
+}
+
+export async function horizon(scene:T.Scene){
+  const results=await Promise.allSettled([
+    import('./sky/north-island.png?inline').then(asset=>paint(scene,asset.default,[north])),
+    import('./sky/archipelago.png?inline').then(asset=>paint(scene,asset.default,ranges))
+  ]);
+  for(const result of results){
+    if(result.status==='rejected')console.warn('Island artwork unavailable',result.reason);
+  }
+}
+
+// The finite water mesh fades into this same angular band on the sky.
+// A horizontal ray defines sea level regardless of camera height or yaw.
+export const seaHorizon=`
+vec3 distantSea(vec3 ray,vec3 skyColor){
+  float slope=ray.y/max(.001,length(ray.xz));
+  float mist=exp(-abs(slope)*49.);
+  vec3 sea=mix(vec3(.044,.263,.53),vec3(.17,.445,.705),mist);
+  vec3 sky=mix(skyColor,vec3(.55,.78,.94),mist*.54);
+  return mix(sea,sky,smoothstep(-.004,.005,slope));
+}`;

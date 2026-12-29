@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-// The same sun direction keeps the baked bounce and reflected scene aligned.
+// Base settings shared by Original and Cinematic before Studio overrides.
 export function lightLook(key:T.DirectionalLight,fill:T.DirectionalLight,scene:T.Scene,film:boolean){
   key.color.set(film?'#ffe7cb':'#fff1db');
   key.intensity=film?4.65:3.89;

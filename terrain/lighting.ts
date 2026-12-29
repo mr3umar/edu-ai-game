@@ -1,3 +1,4 @@
+import {seaHorizon} from './horizon';
 import {cloudUniforms,cloudSky} from './sky/clouds';
 import {studio,printGrade} from './studio/look';
 import {filmGrade} from './cinematic';
@@ -9,11 +10,12 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
   const depthTexture=new T.DepthTexture(1,1);
   const target=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthTexture});
   const scene=new T.Scene();
+  const soles=[new T.Vector3(),new T.Vector3()];
   const focus={value:4},closeLens={value:false};
   const sunDepth={value:null as T.DepthTexture|null};
   const material=new T.ShaderMaterial({
     uniforms:{
-      ...cloudUniforms,sunDepth,sunMatrix:{value:sunMatrix},focus,closeLens,studio,cinematic,clock,eyeMatrix:{value:camera.matrixWorld},inverseLens:{value:camera.projectionMatrixInverse},base:{value:target.texture}, depthMap:{value:depthTexture},
+      soles:{value:soles},...cloudUniforms,sunDepth,sunMatrix:{value:sunMatrix},focus,closeLens,studio,cinematic,clock,eyeMatrix:{value:camera.matrixWorld},inverseLens:{value:camera.projectionMatrixInverse},base:{value:target.texture}, depthMap:{value:depthTexture},
       near:{value:camera.near}, far:{value:camera.far},
     },
     vertexShader:`
@@ -24,36 +26,48 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
       uniform sampler2D base,depthMap;
       uniform bool cinematic,studio,closeLens;
       ${cloudSky}
+      ${seaHorizon}
       ${printGrade}
       ${filmGrade}
       uniform float near,far,clock,focus;
+      uniform vec3 soles[2];
       uniform mat4 eyeMatrix,inverseLens,sunMatrix;
       uniform highp sampler2DShadow sunDepth;
-      // Integrate lit air along the visible ray up to the first opaque surface.
-      float shafts(vec3 world){
-        vec3 ray=world-cameraPosition;
-        float reach=min(length(ray),13.);
-        vec3 stepRay=normalize(ray)*(reach/12.);
-        // Stagger ray samples on a stationary screen pattern to break up bands.
+      // Integrate scattering up to the visible surface. Comparing neighbouring
+      // sun rays confines the extra light to gaps beside occluders.
+      float shafts(vec3 direction,float limit){
+        float forward=smoothstep(.24,.98,dot(direction,skySun));
+        if(forward<=0. || limit<.2)return 0.;
+        float reach=min(limit,11.);
+        vec3 stepRay=direction*(reach/16.);
         float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-        vec3 samplePoint=cameraPosition+(.22+.56*jitter)*stepRay;
+        vec3 point=cameraPosition+(.3+.4*jitter)*stepRay;
+        vec3 uv=(sunMatrix*vec4(point,1.)).xyz;
+        vec3 delta=(sunMatrix*vec4(stepRay,0.)).xyz;
         float sum=0.;
-        for(int i=0;i<12;i++){
-          vec3 uv=(sunMatrix*vec4(samplePoint,1.)).xyz;
-          float height=1.-smoothstep(1.1,4.7,samplePoint.y);
-          float light=texture(sunDepth,clamp(uv,vec3(.001),vec3(.999)));
-          float canopy=1.-smoothstep(2.2,4.9,abs(samplePoint.x-1.));
-          sum+=light*height*smoothstep(.18,.62,samplePoint.y)*(.68+.67*canopy);
-          samplePoint+=stepRay;
+        for(int i=0;i<16;i++){
+          float height=smoothstep(.24,.85,point.y)*(1.-smoothstep(3.6,5.7,point.y));
+          float bounds=max(abs(uv.x-.5),abs(uv.y-.5));
+          if(height>0. && bounds<.47){
+            float lit=texture(sunDepth,uv);
+            vec3 offset=vec3(.022,.009,0.);
+            float adjacent=.5*(texture(sunDepth,uv+offset)+texture(sunDepth,uv-offset));
+            sum+=height*lit*(1.-adjacent);
+          }
+          uv+=delta;
+          point+=stepRay;
         }
-        return sum*reach/144.;
+        return forward*sum*reach/16.;
       }
       float distanceAt(float z){return near*far/(far-z*(far-near));}
       void main(){
         float z=texture2D(depthMap,screen).r;
         gl_FragDepth=z;
         vec3 c=texture2D(base,screen).rgb;
-        if(z<1.){
+        // The painted horizon already includes atmospheric perspective.
+        // Depth precision there is too low for centimetre-scale contact shadows.
+        vec4 viewPoint=inverseLens*vec4(screen*2.-1.,z*2.-1.,1.);
+        if(z<1. && length(viewPoint.xyz)<55.*viewPoint.w){
           float d=distanceAt(z);
           vec2 size=vec2(textureSize(base,0));
           vec2 tap=vec2(studio?.55:.42)/size;
@@ -132,19 +146,34 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
               // Tight bilateral contact shade at pebbles and plant bases.
               float gap=0.;
               for(int k=0;k<4;k++){
-                vec2 delta=ring*min(radius*.38,vec2(4.)/size);
+                vec2 delta=ring*min(radius*.42,vec2(5.)/size);
                 float h=d-distanceAt(texture2D(depthMap,screen+delta).r);
-                gap+=smoothstep(.004,.038,h)*(1.-smoothstep(.04,.115,h));
-                ring=vec2(-ring.y,ring.x);
+                float opposite=d-distanceAt(texture2D(depthMap,screen-delta).r);
+                float span=max(abs(h),abs(opposite));
+                gap+=smoothstep(.002,.033,h+opposite)*(1.-smoothstep(.055,.16,span));
+                ring=mat2(.7071,.7071,-.7071,.7071)*ring;
               }
-              c*=exp(-gap*vec3(.048,.045,.036));
+              c*=exp(-gap*vec3(.099,.107,.114));
             }
             // Retain crisp contacts while softening broader ambient shade.
-            c*=exp(-blocked*vec3(.092,.095,.093)*(studio?.82:1.)-contact*vec3(.027,.03,.034));
+            c*=exp(-blocked*vec3(.092,.095,.093)*(studio?1.16:1.)-contact*vec3(.027,.03,.034));
           }else c*=exp(-blocked*vec3(.071,.079,.084)-contact*vec3(.037,.045,.052));
           // Slow moving pools of warm sunlight, anchored in world space.
           vec4 view=inverseLens*vec4(screen*2.-1.,z*2.-1.,1.);
           vec3 world=(eyeMatrix*vec4(view.xyz/view.w,1.)).xyz;
+          if(studio){
+            // Fade contact out as each boot lifts. Reject walls and surfaces
+            // above the sole, including the seat during reading visits.
+            float shade=0.;
+            for(int i=0;i<2;i++){
+              vec3 gap=soles[i]-world;
+              float h=max(0.,gap.y);
+              float reach=.093+.42*h;
+              float contactWeight=exp(-dot(gap.xz,gap.xz)/(reach*reach));
+              shade+=contactWeight*smoothstep(-.055,-.006,gap.y)*(1.-smoothstep(.025,.21,h));
+            }
+            c*=exp(-min(shade,1.)*vec3(.81,.74,.64));
+          }
           vec2 p=world.xz+vec2(.82,.13)*world.y;
           float drift=clock*.19;
           float veil=sin(p.x*1.7+sin(p.y*1.55+drift)+drift)+cos(p.y*2.1-p.x*.47-drift*.71);
@@ -179,8 +208,7 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
             // Preserve local contrast across the full island. Separate only the horizon.
             float air=1.-exp(-(.006+.004*lowAir)*max(0.,d-16.));
             c=mix(c,mix(vec3(.43,.69,.94),vec3(.67,.79,.89),lowAir),min(.145,air));
-            float mist=shafts(world)*(1.-smoothstep(12.,18.,focus));
-            c+=vec3(.023,.018,.009)*mist*smoothstep(.04,.38,grey);
+
             c+=radiance*vec3(.010,.009,.007)*(1.-.7*smoothstep(.38,1.,grey));
             c=studioPrint(c,screen);
           }else if(cinematic){
@@ -195,9 +223,15 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
           c=min(c,vec3(.55))+.45*(1.-exp(-peak/.45));
           }
         }
-        if(studio && z>=1.){
-          vec4 skyRay=inverseLens*vec4(screen*2.-1.,1.,1.);
-          c=islandSky(normalize(mat3(eyeMatrix)*skyRay.xyz));
+        vec3 direction=normalize(mat3(eyeMatrix)*viewPoint.xyz);
+        if(z>=1.){
+          if(studio)c=islandSky(direction);
+          c=distantSea(direction,c);
+        }
+        if(studio && focus<18.){
+          float limit=length(viewPoint.xyz)/viewPoint.w;
+          float beam=shafts(direction,limit)*(1.-smoothstep(12.,18.,focus));
+          c+=vec3(.084,.063,.033)*beam*(1.-clamp(c,0.,1.));
         }
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
@@ -207,5 +241,5 @@ export function createLandscapePass(camera:T.PerspectiveCamera,clock:{value:numb
   quad.frustumCulled=false;
   quad.renderOrder=-2;
   scene.add(quad);
-  return {scene,target,focus,sunDepth,closeLens};
+  return {scene,target,soles,focus,sunDepth,closeLens};
 }

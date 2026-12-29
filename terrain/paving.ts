@@ -97,15 +97,21 @@ export function addPaving(scene:T.Scene,lift:Height,bank:Height,path:Sample,text
     const stone=new T.Mesh(geometry,new T.MeshStandardMaterial({
       color:tone[index],map:texture,normalMap:relief('stone'),normalScale:new T.Vector2(.67,.67),roughness:.71,
     }));
+    stone.material.userData.studioHeight='.006*mineralHeight';
     stone.material.onBeforeCompile=shader=>{
       shader.vertexShader='attribute vec2 stamp; varying vec2 leaf;\n'+shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n leaf=stamp;');
       shader.fragmentShader='varying vec2 leaf;\n'+shader.fragmentShader
         .replace('#include <map_fragment>',`
           #include <map_fragment>
+          float mineralHeight=0.;
           if(studio){
             ${sandstone}
+            mineralHeight=mineral.g-.84+.32*(flour-.84)+.05*seam;
             diffuseColor.rgb*=vec3(1.04,1.015,.965);
           }`)
+        .replace('#include <roughnessmap_fragment>',`
+          #include <roughnessmap_fragment>
+          if(studio)roughnessFactor=clamp(.565-1.18*mineralHeight,.395,.76);`)
         .replace('#include <opaque_fragment>',`
         if(studio){
           float bevel=1.-smoothstep(.5,.992,worldN.y);

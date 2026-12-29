@@ -73,11 +73,16 @@ export function addPollinators(scene:T.Scene,flowers:T.Vector3[],sun:SunField){
         gl_PointSize=clamp(12./max(.6,-p.z),1.,5.);
         vec3 uvz=(sunMatrix*vec4(position,1.)).xyz;
         float lit=texture(sunDepth,clamp(uvz,vec3(.001),vec3(.999)));
-        if(studio)gl_PointSize*=1.+.53*lit;
-        shine=(studio?.09+1.23*lit:1.)*(.26+.23*sin(position.y*9.+position.x*7.))*smoothstep(.65,2.,-p.z)*(1.-smoothstep(5.,11.,-p.z));
+        if(studio)gl_PointSize*=.73+.18*lit;
+        shine=(studio?.027+.369*lit:1.)*(.26+.23*sin(position.y*9.+position.x*7.))*smoothstep(.65,2.,-p.z)*(1.-smoothstep(5.,11.,-p.z));
       }`,
     fragmentShader:`varying float shine;
-      void main(){gl_FragColor=vec4(1.,.88,.51,shine*(1.-smoothstep(.06,.5,length(gl_PointCoord-.5))));}`
+      uniform bool studio;
+      void main(){
+        float r=length(gl_PointCoord-.5);
+        float falloff=studio?exp(-18.*r*r)*(1.-smoothstep(.36,.5,r)):1.-smoothstep(.06,.5,r);
+        gl_FragColor=vec4(1.,.88,.51,shine*falloff);
+      }`
   }));
   motes.frustumCulled=false;scene.add(motes);
   return (t:number)=>{
@@ -105,14 +110,15 @@ export function addPollinators(scene:T.Scene,flowers:T.Vector3[],sun:SunField){
 
 // Wind tips grow from anchored roots. Sharing one instance buffer keeps this
 // separate layer inexpensive while the detailed static turf stays cached.
-export function windTips(scene:T.Scene,ground:(x:number,z:number)=>number){
+export function windTips(scene:T.Scene,ground:(x:number,z:number)=>number,path:(z:number)=>number){
   const geo=new T.PlaneGeometry(1,1,1,4);
   const p=geo.attributes.position;
   for(let i=0;i<p.count;i++){
     const t=p.getY(i)+.5;
     p.setXYZ(i,p.getX(i)*.008*(1-t*t),t*.08,t*t*.019);
   }
-  const tips=new T.InstancedMesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide}),1400);
+  const islandCount=1400;
+  const tips=new T.InstancedMesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide}),islandCount+720);
   tips.material.onBeforeCompile=shader=>{
     shader.uniforms.studio=studio;
     shader.vertexShader='varying float bladeHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -129,6 +135,15 @@ export function windTips(scene:T.Scene,ground:(x:number,z:number)=>number){
   const tuft=new T.Object3D(),tint=new T.Color();
   const roots=[[-5.35,1.22],[-1.81,1.24],[-5.56,.14],[-2.12,.24],[2.45,-2.02],[3.75,-1.07],[-5.4,2.13]];
   const samples=Array.from({length:tips.count},(_,i)=>{
+    // Longer tips follow the same gust as the nearby pollinators. Keep the
+    // bend's static grass in the landscape cache as the wind passes through.
+    if(i>=islandCount){
+      const z=-.455+1.275*((i*.618034)%1);
+      const x=path(z)+1.24+.36*((i*.414214)%1);
+      const wave=Math.sin(x*26-z*12)*Math.cos(z*22+x*12);
+      tips.setColorAt(i,tint.setHSL(.221+.013*wave,.56,.265+.038*wave));
+      return {x,z,y:ground(x,z)-.009,a:i*2.39996,size:.98+.22*wave+.12*Math.cos(i)};
+    }
     const [cx,cz]=roots[i%roots.length],a=i*2.39996,r=.29*Math.sqrt((i*.4142)%1);
     const x=cx+.71*r*Math.cos(a),z=cz+r*Math.sin(a);
     tips.setColorAt(i,tint.setHSL(.199+.021*Math.sin(i*3),.54,.35+.074*Math.cos(i*.83)));
